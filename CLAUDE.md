@@ -1,0 +1,84 @@
+# Project Overview: Fresh For Less (`moralesproduce.com`)
+
+This repository contains the static multi-page website for **Fresh For Less** (DBA of **Morales Produce Co., LLC**), a family-run produce market and wholesale distributor in **Bernalillo, NM**.
+
+- **GitHub Repository:** `shop-morales-produce`
+- **Hosting & Deployment:** Cloudflare Pages (auto-deploys from the `main` branch; zero build step required—static HTML/JS/assets served directly from the root `.`).
+- **Business Goal:** High-performance, $0-overhead static site using Tailwind CSS (via CDN) and Lucide icons (via CDN) with direct Square payment links for shipped goods and local store info/directions for in-store items.
+
+---
+
+## Business & Store Details (Keep Accurate Across All Edits)
+
+- **Store Name:** Fresh For Less (Legal Name: Morales Produce Co., LLC)
+- **Address:** 102-B Sheriff's Posse Rd, Bernalillo, NM 87004 *(Behind Starbucks at Hwy 550 & Sheriff's Posse Rd, next to Santa Ana Star Casino)*
+- **Phone:** (505) 717-5380 (`tel:5057175380`)
+- **Hours:** Mon–Sat 8:00 am–5:30 pm | Sun 8:00 am–5:00 pm
+- **Social:** `https://facebook.com/fresh4lessnm` (`@fresh4lessnm`)
+- **Family Team:**
+  - **JL Morales Jr.:** Operations, wholesale dispatch, transport trucks
+  - **Lu Morales:** Agronomy & quality lead (M.S. in Horticulture from Texas A&M)
+  - **Jose Luis Morales Sr.:** Front counter & customer care
+  - **Cris Morales:** Sales & field operations
+  - **Jorge Morales:** Warehouse & operations
+
+---
+
+## Repository & File Structure
+
+```text
+/
+├── CLAUDE.md                 # This instructions file for Claude Code
+├── index.html                # Home page
+├── robots.txt                # Search engine crawl rules
+├── sitemap.xml               # XML sitemap for moralesproduce.com
+├── about/index.html          # Our Family story & team profiles
+├── chile/index.html          # Red & Green Chile page (roasting, ristras, sacks)
+├── produce/index.html        # Everyday produce, spices, Tonalá ceramics, La Michoacana
+├── shop/index.html           # Online shop (Square checkout links + bulk sack info)
+├── visit/index.html          # Store directions, hours, map links
+├── wholesale/index.html      # Commercial & wholesale account info
+├── privacy/index.html        # Privacy Policy
+├── eula/index.html           # End User License Agreement
+└── images/                   # All real store, family, pottery, and product photography
+```
+
+---
+
+## Active E-Commerce & Fulfillment Rules
+
+1. **No Heavy E-Commerce Frameworks:** Do not migrate to React, Next.js, Shopify, or paid cart plugins unless explicitly requested. Keep pure static HTML + Tailwind CSS CDN + vanilla JS.
+2. **Active Online Product (`/shop/index.html`):**
+   - **Product:** Hatch Red Chile Pods (Medium) — 14 oz resealable barrier pouch
+   - **SKU:** `MP073`
+   - **Price:** `$10.00`
+   - **Live Square Checkout URL:** `https://square.link/u/YV2Mk0fc` *(redirects back to `/shop/` after checkout)*
+   - **Product Gallery Images:**
+     - Main pouch: `/images/hatch-red-chile-pods-14oz-bag.jpg`
+     - Close-up pods: `/images/hatch-red-chile-pods-closeup.jpg`
+     - Single pod detail: `/images/hatch-red-chile-pod-single.jpg`
+3. **Shipping & Pickup Strategy:**
+   - Lightweight shipped items (chile pods, ground red chile powder, house-packed spices) use **USPS Flat Rate Shipping** (fulfilled via Pirate Ship) or **Free Local Store Pickup** at 102-B Sheriff's Posse Rd.
+   - Heavy/bulky/fragile items (10 lb+ burlap red chile sacks at $20 regular / $25 Oct Balloon Fiesta season, Tonalá clay planters, sunflower tables) are **in-store / local pickup only**.
+
+---
+
+## Media & Design Guidelines
+
+- **Authentic Photography Only:** Never replace real store, family, or product photos with AI-generated stock imagery. When updating product photos in `/images/`, keep the exact filenames referenced in the HTML (or update all `<img>` tags and thumbnail switcher `onclick` attributes to match).
+- **Color Palette & Aesthetic:**
+  - Primary Brand Green: `#2D5A34` (hover `#234729`, soft tint `#EBF2EB`, border `#D0E2D2`)
+  - Chile Red Accent: `#8C271E` (hover `#721F18`, soft tint `#FBF6F5`, border `#F0D5D2`)
+  - Page Background: `#FAFBF9`
+  - Base Font Size: `18px` for clean readability across desktop and mobile.
+- **Navigation & Layout Consistency:**
+  - Every page shares the identical top utility bar, sticky store header, horizontal navigation bar, mobile sticky bottom Call/Directions bar, and footer. Whenever adding a new page or updating nav links, update all HTML files consistently (watching relative paths `./` on root `index.html` vs `../` on subdirectory pages).
+
+---
+
+## Workflow for Claude Code
+
+When asked to make updates to this repo:
+1. Check existing HTML files to preserve shared header, navigation, JSON-LD `GroceryStore` schema, and footer markup.
+2. When new product images are dropped into `/images/`, wire them cleanly into `/shop/index.html` (and `/produce/index.html` or `/chile/index.html` if applicable) and ensure thumbnail galleries and `alt` text are accurate.
+3. Verify all internal links, image paths (`/images/...`), and external Square links work without broken references before committing and pushing to `main`.
