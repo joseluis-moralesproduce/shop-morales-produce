@@ -3,7 +3,7 @@
 This repository contains the static multi-page website for **Fresh For Less** (DBA of **Morales Produce Co., LLC**), a family-run produce market and wholesale distributor in **Bernalillo, NM**.
 
 - **GitHub Repository:** `shop-morales-produce`
-- **Hosting & Deployment:** Cloudflare Pages (auto-deploys from the `main` branch; zero build step required—static HTML/JS/assets served directly from the root `.`).
+- **Hosting & Deployment:** Cloudflare **Workers** with static assets (Workers Builds, Worker name `shop-morales-produce`). Pushes to `main` run `npx wrangler deploy` and go live; other branches get preview builds (`npx wrangler preview`) linked on their pull requests. Zero build step: `wrangler.jsonc` at the repo root serves the static HTML/JS/assets in `fresh_for_less_website_v11_complete/`. Keep its `"previews": {}` block, or preview builds fail.
 - **Business Goal:** High-performance, $0-overhead static site using Tailwind CSS (via CDN) and Lucide icons (via CDN) with direct Square payment links for shipped goods and local store info/directions for in-store items.
 
 ---
@@ -26,21 +26,25 @@ This repository contains the static multi-page website for **Fresh For Less** (D
 
 ## Repository & File Structure
 
+The site files below live inside `fresh_for_less_website_v11_complete/`; it is served as `/`, so paths like `/images/...` and `/shop/` are relative to that folder.
+
 ```text
 /
 ├── CLAUDE.md                 # This instructions file for Claude Code
-├── index.html                # Home page
-├── robots.txt                # Search engine crawl rules
-├── sitemap.xml               # XML sitemap for moralesproduce.com
-├── about/index.html          # Our Family story & team profiles
-├── chile/index.html          # Red & Green Chile page (roasting, ristras, sacks)
-├── produce/index.html        # Everyday produce, spices, Tonalá ceramics, La Michoacana
-├── shop/index.html           # Online shop (Square checkout links + bulk sack info)
-├── visit/index.html          # Store directions, hours, map links
-├── wholesale/index.html      # Commercial & wholesale account info
-├── privacy/index.html        # Privacy Policy
-├── eula/index.html           # End User License Agreement
-└── images/                   # All real store, family, pottery, and product photography
+├── wrangler.jsonc            # Cloudflare Worker config (assets directory + previews block)
+└── fresh_for_less_website_v11_complete/   # The website itself (served as the site root)
+    ├── index.html                # Home page
+    ├── robots.txt                # Search engine crawl rules
+    ├── sitemap.xml               # XML sitemap for moralesproduce.com
+    ├── about/index.html          # Our Family story & team profiles
+    ├── chile/index.html          # Red & Green Chile page (roasting, ristras, sacks)
+    ├── produce/index.html        # Everyday produce, spices, Tonalá ceramics, La Michoacana
+    ├── shop/index.html           # Online shop (Square checkout links + bulk sack info)
+    ├── visit/index.html          # Store directions, hours, map links
+    ├── wholesale/index.html      # Commercial & wholesale account info
+    ├── privacy/index.html        # Privacy Policy
+    ├── eula/index.html           # End User License Agreement
+    └── images/                   # All real store, family, pottery, and product photography
 ```
 
 ---
