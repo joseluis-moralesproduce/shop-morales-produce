@@ -1,0 +1,3 @@
+# Local files from `npx wrangler dev` and npm; never commit them.
+.wrangler/
+node_modules/
