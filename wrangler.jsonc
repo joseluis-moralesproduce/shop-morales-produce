@@ -15,7 +15,7 @@
   "vars": {
     // Where wholesale inquiries are emailed (comma-separated) and who they come from.
     // The Resend API key is a secret (RESEND_API_KEY), set in the Cloudflare dashboard, never here.
-    "INQUIRY_TO": "",
+    "INQUIRY_TO": "joseluis@moralesproduce.com",
     "INQUIRY_FROM": "Fresh For Less Website <onboarding@resend.dev>"
   },
   "previews": {}
