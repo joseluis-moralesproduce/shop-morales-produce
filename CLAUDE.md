@@ -42,6 +42,8 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
 ├── scripts/build-css.sh      # Compiles styles/site.css -> assets/site.css
 └── fresh_for_less_website_v11_complete/   # The website itself (served as the site root)
     ├── index.html                # Home page
+    ├── 404.html                  # "Page not found" page (absolute /links; served for any unknown path via not_found_handling)
+    ├── _headers                  # Security response headers for every file (read by Cloudflare, not served)
     ├── robots.txt                # Search engine crawl rules
     ├── assets/site.css           # Compiled Tailwind stylesheet (generated; do not hand-edit)
     ├── favicon.svg, favicon.ico, apple-touch-icon.png   # Browser and home-screen icons
@@ -67,6 +69,7 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
    - **SKU:** `MP073`
    - **Price:** `$10.00`
    - **Live Square Checkout URL:** `https://square.link/u/YV2Mk0fc` *(redirects back to `/shop/` after checkout)*
+   - **Structured data:** `/shop/index.html` carries a schema.org `Product` JSON-LD block (price, SKU, `InStock`). Keep it in step with the page when the price, stock or photos change.
    - **Product Gallery Images:**
      - Main pouch: `/images/hatch-red-chile-pods-14oz-bag.jpg`
      - Close-up pods: `/images/hatch-red-chile-pods-closeup.jpg`

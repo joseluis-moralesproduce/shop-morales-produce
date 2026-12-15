@@ -47,7 +47,7 @@
 <body class="bg-[#FAFBF9] text-stone-800 min-h-screen flex flex-col antialiased">
 
   <!-- Top Utility Bar -->
-  <div class="bg-[#2D5A34] text-white text-xs sm:text-sm py-2 px-4">
+  <div role="region" aria-label="Store location and hours" class="bg-[#2D5A34] text-white text-xs sm:text-sm py-2 px-4">
     <div class="max-w-6xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-1 text-center sm:text-left">
       <span>📍 102-B Sheriff's Posse Rd, Bernalillo, NM (Behind Starbucks at Hwy 550)</span>
       <div class="flex items-center gap-3">
@@ -85,11 +85,11 @@
     </div>
 
     <!-- Navigation Bar -->
-    <nav class="border-t border-stone-100 bg-[#FCFDFB]">
+    <nav aria-label="Main" class="border-t border-stone-100 bg-[#FCFDFB]">
       <div class="max-w-6xl mx-auto px-4 flex items-center gap-6 overflow-x-auto">
         <a href="../" class="py-3 px-1 border-b-2 whitespace-nowrap text-sm border-transparent text-stone-600 hover:text-stone-900 font-medium">Home</a><a href="../about/" class="py-3 px-1 border-b-2 whitespace-nowrap text-sm border-transparent text-stone-600 hover:text-stone-900 font-medium">Our Family</a><a href="../chile/" class="py-3 px-1 border-b-2 whitespace-nowrap text-sm border-transparent text-stone-600 hover:text-stone-900 font-medium">Chile</a><a href="../produce/" class="py-3 px-1 border-b-2 whitespace-nowrap text-sm border-[#2D5A34] text-[#2D5A34] font-bold">Produce &amp; Pantry</a><a href="../shop/" class="py-3 px-1 border-b-2 whitespace-nowrap text-sm border-transparent text-stone-600 hover:text-stone-900 font-medium">Shop</a><a href="../visit/" class="py-3 px-1 border-b-2 whitespace-nowrap text-sm border-transparent text-stone-600 hover:text-stone-900 font-medium">Visit Us</a>
         <a href="../wholesale/" class="ml-auto my-auto text-xs px-2.5 py-1 rounded-md font-semibold transition whitespace-nowrap bg-stone-100 text-stone-600 hover:bg-stone-200 hover:text-stone-900 border border-stone-200">
-      <span class="text-stone-400 font-normal">Existing Accounts:</span> Wholesale
+      <span class="text-stone-600 font-normal">Existing Accounts:</span> Wholesale
     </a>
       </div>
     </nav>
@@ -120,7 +120,7 @@
     <!-- Fresh Produce Categories & Spices -->
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
       <div class="bg-white border border-stone-200 rounded-2xl p-6 space-y-3 shadow-xs">
-        <h3 class="font-bold text-stone-900 text-lg">Fresh Produce Categories</h3>
+        <h2 class="font-bold text-stone-900 text-lg">Fresh Produce Categories</h2>
         <ul class="text-sm text-stone-600 space-y-1.5 list-disc list-inside">
           <li>Avocados (ripe Haas)</li>
           <li>Roma tomatoes</li>
@@ -134,7 +134,7 @@
       </div>
 
       <div class="bg-white border border-stone-200 rounded-2xl p-6 space-y-3 shadow-xs">
-        <h3 class="font-bold text-stone-900 text-lg">House-Packed Spices</h3>
+        <h2 class="font-bold text-stone-900 text-lg">House-Packed Spices</h2>
         <p class="text-xs text-stone-600">
           Packed clean in honest quantities for daily cooking.
         </p>
@@ -146,7 +146,7 @@
           </div>
           <div class="p-3 bg-[#FAFBF9] border border-stone-200 rounded-lg">
             <span class="font-bold text-stone-800">Comino (Cumin), Laurel (Bay Leaf) &amp; Chile de &Aacute;rbol</span>
-            <span class="text-xs text-stone-500 bg-stone-200 px-2 py-0.5 rounded font-medium ml-2">Coming Soon</span>
+            <span class="text-xs text-stone-600 bg-stone-200 px-2 py-0.5 rounded font-medium ml-2">Coming Soon</span>
             <p class="text-xs text-stone-500 mt-0.5">Whole and ground spices being packaged for the counter.</p>
           </div>
         </div>
@@ -197,23 +197,23 @@
 </main>
 
   <!-- Mobile Sticky Quick-Action Bar -->
-  <div class="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-stone-200 p-2 flex gap-2 shadow-lg">
+  <nav aria-label="Call or get directions" class="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-stone-200 p-2 flex gap-2 shadow-lg">
     <a href="tel:5057175380" class="flex-1 bg-stone-100 hover:bg-stone-200 text-stone-800 text-center py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border border-stone-300">
       <svg class="lucide lucide-phone w-3.5 h-3.5 text-[#2D5A34]" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384" /></svg> Call Store
     </a>
     <a href="https://maps.google.com/?q=102-B+Sheriff's+Posse+Rd,+Bernalillo,+NM+87004" target="_blank" rel="noopener noreferrer" class="flex-1 bg-[#2D5A34] hover:bg-[#234729] text-white text-center py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5">
       <svg class="lucide lucide-map-pin w-3.5 h-3.5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" /> <circle cx="12" cy="10" r="3" /></svg> Get Directions
     </a>
-  </div>
+  </nav>
 
   <!-- Store Footer -->
   <footer class="bg-white border-t border-stone-200 text-stone-600 text-xs py-10 mt-16 mb-12 sm:mb-0">
     <div class="max-w-6xl mx-auto px-4 space-y-6">
       <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 pb-6 border-b border-stone-100">
         <div>
-          <h4 class="font-bold text-stone-900 text-base">Fresh For Less</h4>
+          <p class="font-bold text-stone-900 text-base">Fresh For Less</p>
           <p class="text-stone-500 mt-1">102-B Sheriff's Posse Rd, Bernalillo, NM 87004</p>
-          <p class="text-stone-400 text-[11px] mt-0.5">Behind the Starbucks at Hwy 550 &amp; Sheriff's Posse Rd &bull; Next to Santa Ana Star Casino</p>
+          <p class="text-stone-500 text-[11px] mt-0.5">Behind the Starbucks at Hwy 550 &amp; Sheriff's Posse Rd &bull; Next to Santa Ana Star Casino</p>
           <p class="mt-2 text-stone-700">
             <a href="tel:5057175380" class="font-semibold text-[#2D5A34] hover:underline">(505) 717-5380</a> &bull; Mon–Sat 8:00 am–5:30 pm | Sun 8:00 am–5:00 pm
           </p>
@@ -230,7 +230,7 @@
           </a>
         </div>
       </div>
-      <div class="flex flex-col sm:flex-row justify-between items-center gap-2 text-stone-400 text-[11px]">
+      <div class="flex flex-col sm:flex-row justify-between items-center gap-2 text-stone-500 text-[11px]">
         <div>&copy; Morales Produce Co., LLC. DBA Fresh For Less. All rights reserved.</div>
         <div>moralesproduce.com</div>
       </div>

@@ -10,7 +10,9 @@
     "directory": "fresh_for_less_website_v11_complete",
     "binding": "ASSETS",
     // Only /api/* reaches the Worker code; every other path is served straight from the assets.
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*"],
+    // Unknown paths get 404.html (with the site's header and links) instead of a blank page.
+    "not_found_handling": "404-page"
   },
   "vars": {
     // Where wholesale inquiries are emailed (comma-separated) and who they come from.
