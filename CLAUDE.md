@@ -54,7 +54,7 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
     ├── sitemap.xml               # XML sitemap for moralesproduce.com
     ├── about/index.html          # Our Family story & team profiles
     ├── chile/index.html          # Red & Green Chile page (roasting, ristras, sacks)
-    ├── produce/index.html        # Everyday produce, spices, Tonalá ceramics, La Michoacana
+    ├── produce/index.html        # Everyday produce, spices, Tonalá ceramics, La Michoacana, Tío Jorge's beef jerky
     ├── shop/index.html           # Online shop (Square checkout links + bulk sack info)
     ├── visit/index.html          # Store directions, hours, map links
     ├── wholesale/index.html      # Commercial & wholesale account info
@@ -81,6 +81,7 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
 3. **Shipping & Pickup Strategy:**
    - Lightweight shipped items (chile pods, ground red chile powder, house-packed spices) use **USPS Flat Rate Shipping** (fulfilled via Pirate Ship) or **Free Local Store Pickup** at 102-B Sheriff's Posse Rd.
    - Heavy/bulky/fragile items (10 lb+ burlap red chile sacks at $20 regular / $25 Oct Balloon Fiesta season, Tonalá clay planters, sunflower tables) are **in-store / local pickup only**.
+   - **Tío Jorge's beef jerky** is sold in the store only, never online: no Shop listing or Square link.
 
 ---
 
