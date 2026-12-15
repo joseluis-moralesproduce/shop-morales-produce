@@ -4,10 +4,11 @@
 //
 // POST /api/wholesale-inquiry
 //   Validates the wholesale inquiry form and emails it to the owners.
-//   Email goes through Resend (https://resend.com) when these Worker settings exist:
-//     RESEND_API_KEY  (secret)   Resend API key
-//     INQUIRY_TO      (variable) where inquiries are sent, comma-separated
-//     INQUIRY_FROM    (variable) sender, e.g. "Fresh For Less Website <onboarding@resend.dev>"
+//   Email goes through Postmark (https://postmarkapp.com) when these Worker settings exist:
+//     POSTMARK_SERVER_TOKEN  (secret)   the Postmark server's API token
+//     INQUIRY_TO             (variable) where inquiries are sent, comma-separated
+//     INQUIRY_FROM           (variable) sender; its address must be a confirmed Postmark
+//                                       sender signature or on a verified domain
 //   Without them the form answers "not available, please call" instead of dropping the inquiry.
 
 const FIELDS = {
@@ -63,10 +64,10 @@ async function handleInquiry(request, env) {
     data[key] = value;
   }
   if (data.phone.replace(/\D/g, "").length < 7) return reply(400, { ok: false, error: "Please check your phone number." });
-  if (data.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) return reply(400, { ok: false, error: "Please check your email address." });
+  if (data.email && !/^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(data.email)) return reply(400, { ok: false, error: "Please check your email address." });
   if (data.type && !BUSINESS_TYPES.includes(data.type)) data.type = "Other";
 
-  if (!env.RESEND_API_KEY || !env.INQUIRY_TO || !env.INQUIRY_FROM) {
+  if (!env.POSTMARK_SERVER_TOKEN || !env.INQUIRY_TO || !env.INQUIRY_FROM) {
     return reply(503, { ok: false, error: "Online inquiries aren't available right now. Please call (505) 717-5380." });
   }
 
@@ -83,25 +84,27 @@ async function sendEmail(env, data) {
     .join("")}</table><p style="color:#777">Sent from the wholesale form on moralesproduce.com</p>`;
 
   const message = {
-    from: env.INQUIRY_FROM,
-    to: env.INQUIRY_TO.split(",").map((s) => s.trim()).filter(Boolean),
-    subject: `Wholesale inquiry: ${data.business}`.slice(0, 150),
-    text,
-    html,
+    From: env.INQUIRY_FROM,
+    To: env.INQUIRY_TO.split(",").map((s) => s.trim()).filter(Boolean).join(", "),
+    Subject: `Wholesale inquiry: ${data.business.replace(/\s+/g, " ")}`.slice(0, 150),
+    TextBody: text,
+    HtmlBody: html,
+    MessageStream: "outbound",
+    Tag: "wholesale-inquiry",
   };
-  if (data.email) message.reply_to = data.email;
+  if (data.email) message.ReplyTo = data.email; // replying from the inbox reaches the customer
 
   try {
-    // RESEND_API_URL is only for local testing against a stand-in server.
-    const res = await fetch(env.RESEND_API_URL || "https://api.resend.com/emails", {
+    // POSTMARK_API_URL is only for local testing against a stand-in server.
+    const res = await fetch(env.POSTMARK_API_URL || "https://api.postmarkapp.com/email", {
       method: "POST",
-      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      headers: { "X-Postmark-Server-Token": env.POSTMARK_SERVER_TOKEN, Accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify(message),
     });
-    if (!res.ok) console.error("Resend error", res.status, await res.text());
+    if (!res.ok) console.error("Postmark error", res.status, await res.text());
     return res.ok;
   } catch (err) {
-    console.error("Resend request failed", err);
+    console.error("Postmark request failed", err);
     return false;
   }
 }
