@@ -1,3 +1,8 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* <picture class="contents"> wraps photos to offer WebP copies; keep its <source> out of flex/grid layout. */
+@layer base {
+  picture > source { display: none; }
+}

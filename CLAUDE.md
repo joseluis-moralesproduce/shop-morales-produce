@@ -8,6 +8,7 @@ This repository contains the static multi-page website for **Fresh For Less** (D
 - **Business Goal:** High-performance, $0-overhead static site using Tailwind CSS (compiled to one static file) and inline SVG icons, with direct Square payment links for shipped goods and local store info/directions for in-store items. No third-party scripts load at runtime.
 - **Styles:** Tailwind v3 classes in the HTML are compiled into `fresh_for_less_website_v11_complete/assets/site.css`. **After adding or changing Tailwind classes in any HTML file, run `scripts/build-css.sh` and commit the updated `site.css`**, or the new classes will have no styling. Cloudflare does not rebuild it.
 - **Worker code (`src/worker.js`):** only `/api/*` runs code (`run_worker_first` in `wrangler.jsonc`); every other path is served straight from the assets. `POST /api/wholesale-inquiry` takes the form on `/wholesale/#inquiry`, checks it (hidden `website` spam field, `started_at` time check, field limits) and emails it through Resend. It needs the Worker secret `RESEND_API_KEY` (set in the Cloudflare dashboard, never in the repo) and `INQUIRY_TO` / `INQUIRY_FROM` in `wrangler.jsonc` `vars`; without them the form tells visitors to call. Test locally with `npx wrangler dev` (pass `--var RESEND_API_URL:<stand-in server>` so no real email is sent).
+- **Photos (WebP copies):** each `<img src="/images/NAME.jpg">` (except the shop's `#main-product-img`, whose `src` the thumbnail buttons swap) is wrapped as `<picture class="contents"><source type="image/webp" srcset="/images/webp/NAME-400.webp 400w, ..." sizes="..."><img ...></picture>`. The JPEG stays as the fallback, so keep both. After adding or replacing a photo, run `python3 scripts/make-webp.py` (add `--force` when replacing one) and copy the pattern from an image in a similar spot; `sizes` is the photo's displayed width at each breakpoint, and for `object-cover` photos the cropped width, which can be wider than the box.
 - **Icons:** Lucide icons (https://lucide.dev, ISC) are pasted inline as `<svg class="lucide lucide-NAME ...">` elements; copy an existing one to reuse it. Lucide has no brand logos, so the Facebook icon is a hand-kept path.
 
 ---
@@ -40,6 +41,7 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
 ├── tailwind.config.js        # Tailwind content paths (build input)
 ├── styles/site.css           # Tailwind source (@tailwind directives)
 ├── scripts/build-css.sh      # Compiles styles/site.css -> assets/site.css
+├── scripts/make-webp.py      # Makes images/webp/NAME-WIDTH.webp copies of each photo
 └── fresh_for_less_website_v11_complete/   # The website itself (served as the site root)
     ├── index.html                # Home page
     ├── 404.html                  # "Page not found" page (absolute /links; served for any unknown path via not_found_handling)
@@ -56,7 +58,7 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
     ├── wholesale/index.html      # Commercial & wholesale account info
     ├── privacy/index.html        # Privacy Policy
     ├── eula/index.html           # End User License Agreement
-    └── images/                   # All real store, family, pottery, and product photography (og-share.jpg = link-preview crop of the trailer photo)
+    └── images/                   # (webp/ holds the generated WebP copies) All real store, family, pottery, and product photography (og-share.jpg = link-preview crop of the trailer photo)
 ```
 
 ---
