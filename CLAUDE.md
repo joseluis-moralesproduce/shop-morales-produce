@@ -4,7 +4,9 @@ This repository contains the static multi-page website for **Fresh For Less** (D
 
 - **GitHub Repository:** `shop-morales-produce`
 - **Hosting & Deployment:** Cloudflare **Workers** with static assets (Workers Builds, Worker name `shop-morales-produce`). Pushes to `main` run `npx wrangler deploy` and go live; other branches get preview builds (`npx wrangler preview`) linked on their pull requests. Zero build step: `wrangler.jsonc` at the repo root serves the static HTML/JS/assets in `fresh_for_less_website_v11_complete/`. Keep its `"previews": {}` block, or preview builds fail.
-- **Business Goal:** High-performance, $0-overhead static site using Tailwind CSS (via CDN) and Lucide icons (via CDN) with direct Square payment links for shipped goods and local store info/directions for in-store items.
+- **Business Goal:** High-performance, $0-overhead static site using Tailwind CSS (compiled to one static file) and inline SVG icons, with direct Square payment links for shipped goods and local store info/directions for in-store items. No third-party scripts load at runtime.
+- **Styles:** Tailwind v3 classes in the HTML are compiled into `fresh_for_less_website_v11_complete/assets/site.css`. **After adding or changing Tailwind classes in any HTML file, run `scripts/build-css.sh` and commit the updated `site.css`**, or the new classes will have no styling. Cloudflare does not rebuild it.
+- **Icons:** Lucide icons (https://lucide.dev, ISC) are pasted inline as `<svg class="lucide lucide-NAME ...">` elements; copy an existing one to reuse it. Lucide has no brand logos, so the Facebook icon is a hand-kept path.
 
 ---
 
@@ -32,9 +34,14 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
 /
 ├── CLAUDE.md                 # This instructions file for Claude Code
 ├── wrangler.jsonc            # Cloudflare Worker config (assets directory + previews block)
+├── tailwind.config.js        # Tailwind content paths (build input)
+├── styles/site.css           # Tailwind source (@tailwind directives)
+├── scripts/build-css.sh      # Compiles styles/site.css -> assets/site.css
 └── fresh_for_less_website_v11_complete/   # The website itself (served as the site root)
     ├── index.html                # Home page
     ├── robots.txt                # Search engine crawl rules
+    ├── assets/site.css           # Compiled Tailwind stylesheet (generated; do not hand-edit)
+    ├── favicon.svg, favicon.ico, apple-touch-icon.png   # Browser and home-screen icons
     ├── sitemap.xml               # XML sitemap for moralesproduce.com
     ├── about/index.html          # Our Family story & team profiles
     ├── chile/index.html          # Red & Green Chile page (roasting, ristras, sacks)
@@ -44,14 +51,14 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
     ├── wholesale/index.html      # Commercial & wholesale account info
     ├── privacy/index.html        # Privacy Policy
     ├── eula/index.html           # End User License Agreement
-    └── images/                   # All real store, family, pottery, and product photography
+    └── images/                   # All real store, family, pottery, and product photography (og-share.jpg = link-preview crop of the trailer photo)
 ```
 
 ---
 
 ## Active E-Commerce & Fulfillment Rules
 
-1. **No Heavy E-Commerce Frameworks:** Do not migrate to React, Next.js, Shopify, or paid cart plugins unless explicitly requested. Keep pure static HTML + Tailwind CSS CDN + vanilla JS.
+1. **No Heavy E-Commerce Frameworks:** Do not migrate to React, Next.js, Shopify, or paid cart plugins unless explicitly requested. Keep pure static HTML + compiled Tailwind CSS + vanilla JS.
 2. **Active Online Product (`/shop/index.html`):**
    - **Product:** Hatch Red Chile Pods (Medium) — 14 oz resealable barrier pouch
    - **SKU:** `MP073`
@@ -83,6 +90,6 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
 ## Workflow for Claude Code
 
 When asked to make updates to this repo:
-1. Check existing HTML files to preserve shared header, navigation, JSON-LD `GroceryStore` schema, and footer markup.
+1. Check existing HTML files to preserve shared header, navigation, JSON-LD `GroceryStore` schema, footer markup, and each page's `<head>` tags (canonical URL, Open Graph share tags, icons). New pages need their own canonical/`og:url`, a sitemap entry, and `loading="lazy"` plus `width`/`height` on images below the first screen.
 2. When new product images are dropped into `/images/`, wire them cleanly into `/shop/index.html` (and `/produce/index.html` or `/chile/index.html` if applicable) and ensure thumbnail galleries and `alt` text are accurate.
 3. Verify all internal links, image paths (`/images/...`), and external Square links work without broken references before committing and pushing to `main`.
