@@ -27,7 +27,7 @@ This repository contains the static multi-page website for **Fresh For Less** (D
   - **Lu Morales:** Agronomy & quality lead (M.S. in Horticulture from Texas A&M)
   - **Jose Luis Morales Sr.:** Front counter & customer care
   - **Cris Morales:** Sales & field operations
-  - **Jorge Morales:** Warehouse & operations
+  - **Jorge Morales ("Tío Jorge"):** Uncle; the family's swiss army knife: mechanic, deliveries, produce stocking, and makes the beef jerky
 
 ---
 
