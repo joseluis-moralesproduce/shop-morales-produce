@@ -1,0 +1,111 @@
+// Cloudflare Worker for moralesproduce.com.
+// Static pages are served from the assets directory; only /api/* runs this code
+// (see "run_worker_first" in wrangler.jsonc).
+//
+// POST /api/wholesale-inquiry
+//   Validates the wholesale inquiry form and emails it to the owners.
+//   Email goes through Resend (https://resend.com) when these Worker settings exist:
+//     RESEND_API_KEY  (secret)   Resend API key
+//     INQUIRY_TO      (variable) where inquiries are sent, comma-separated
+//     INQUIRY_FROM    (variable) sender, e.g. "Fresh For Less Website <onboarding@resend.dev>"
+//   Without them the form answers "not available, please call" instead of dropping the inquiry.
+
+const FIELDS = {
+  business: { label: "Business name", ask: "business name", max: 120, required: true },
+  name: { label: "Contact name", ask: "name", max: 120, required: true },
+  phone: { label: "Phone", ask: "phone number", max: 40, required: true },
+  email: { label: "Email", ask: "email", max: 160, required: false },
+  type: { label: "Business type", ask: "business type", max: 60, required: false },
+  city: { label: "City / area", ask: "city", max: 80, required: false },
+  details: { label: "What they need", ask: "message", max: 2000, required: true },
+};
+
+const BUSINESS_TYPES = ["Restaurant", "Market / grocery", "Paletería / café", "Food truck", "Non-profit / community program", "Other"];
+
+const MIN_FILL_MS = 3000; // humans take longer than this to fill the form
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === "/api/wholesale-inquiry") {
+      if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405, headers: { Allow: "POST" } });
+      return handleInquiry(request, env);
+    }
+    return env.ASSETS.fetch(request);
+  },
+};
+
+async function handleInquiry(request, env) {
+  const wantsJson = (request.headers.get("Accept") || "").includes("application/json");
+  const reply = (status, body) =>
+    wantsJson
+      ? Response.json(body, { status })
+      : Response.redirect(new URL(`/wholesale/?inquiry=${body.ok ? "sent" : "error"}#inquiry`, request.url).toString(), 303);
+
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    return reply(400, { ok: false, error: "Please fill out the form and try again." });
+  }
+
+  // Spam traps: a hidden field people never fill, and a form that was submitted too fast.
+  const startedAt = Number(form.get("started_at"));
+  if ((form.get("website") || "").toString().trim() !== "" || !startedAt || Date.now() - startedAt < MIN_FILL_MS) {
+    return reply(200, { ok: true }); // look successful to bots, send nothing
+  }
+
+  const data = {};
+  for (const [key, spec] of Object.entries(FIELDS)) {
+    const value = (form.get(key) || "").toString().replace(/\r\n?/g, "\n").trim();
+    if (spec.required && !value) return reply(400, { ok: false, error: `Please add your ${spec.ask}.` });
+    if (value.length > spec.max) return reply(400, { ok: false, error: `Your ${spec.ask} is too long.` });
+    data[key] = value;
+  }
+  if (data.phone.replace(/\D/g, "").length < 7) return reply(400, { ok: false, error: "Please check your phone number." });
+  if (data.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) return reply(400, { ok: false, error: "Please check your email address." });
+  if (data.type && !BUSINESS_TYPES.includes(data.type)) data.type = "Other";
+
+  if (!env.RESEND_API_KEY || !env.INQUIRY_TO || !env.INQUIRY_FROM) {
+    return reply(503, { ok: false, error: "Online inquiries aren't available right now. Please call (505) 717-5380." });
+  }
+
+  const sent = await sendEmail(env, data);
+  if (!sent) return reply(502, { ok: false, error: "We couldn't send your inquiry. Please call (505) 717-5380." });
+  return reply(200, { ok: true });
+}
+
+async function sendEmail(env, data) {
+  const lines = Object.entries(FIELDS).map(([key, spec]) => `${spec.label}: ${data[key] || "-"}`);
+  const text = `New wholesale inquiry from moralesproduce.com\n\n${lines.join("\n")}\n`;
+  const html = `<h2>New wholesale inquiry</h2><table cellpadding="6">${Object.entries(FIELDS)
+    .map(([key, spec]) => `<tr><td valign="top"><b>${spec.label}</b></td><td>${escapeHtml(data[key] || "-").replace(/\n/g, "<br>")}</td></tr>`)
+    .join("")}</table><p style="color:#777">Sent from the wholesale form on moralesproduce.com</p>`;
+
+  const message = {
+    from: env.INQUIRY_FROM,
+    to: env.INQUIRY_TO.split(",").map((s) => s.trim()).filter(Boolean),
+    subject: `Wholesale inquiry: ${data.business}`.slice(0, 150),
+    text,
+    html,
+  };
+  if (data.email) message.reply_to = data.email;
+
+  try {
+    // RESEND_API_URL is only for local testing against a stand-in server.
+    const res = await fetch(env.RESEND_API_URL || "https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify(message),
+    });
+    if (!res.ok) console.error("Resend error", res.status, await res.text());
+    return res.ok;
+  } catch (err) {
+    console.error("Resend request failed", err);
+    return false;
+  }
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}

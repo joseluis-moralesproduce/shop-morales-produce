@@ -7,6 +7,7 @@ This repository contains the static multi-page website for **Fresh For Less** (D
 - **Domains:** `moralesproduce.com` and `www.moralesproduce.com` are Custom Domains on the `shop-morales-produce` Worker (moved there on 2026-12-15), so merging to `main` updates the public site. The old hand-uploaded "coming soon" Worker `polished-block-c18a` is kept, unattached, as a rollback. Cloudflare's zone features add a Web Analytics beacon to pages and prepend managed AI-crawler rules to `robots.txt`; that is expected.
 - **Business Goal:** High-performance, $0-overhead static site using Tailwind CSS (compiled to one static file) and inline SVG icons, with direct Square payment links for shipped goods and local store info/directions for in-store items. No third-party scripts load at runtime.
 - **Styles:** Tailwind v3 classes in the HTML are compiled into `fresh_for_less_website_v11_complete/assets/site.css`. **After adding or changing Tailwind classes in any HTML file, run `scripts/build-css.sh` and commit the updated `site.css`**, or the new classes will have no styling. Cloudflare does not rebuild it.
+- **Worker code (`src/worker.js`):** only `/api/*` runs code (`run_worker_first` in `wrangler.jsonc`); every other path is served straight from the assets. `POST /api/wholesale-inquiry` takes the form on `/wholesale/#inquiry`, checks it (hidden `website` spam field, `started_at` time check, field limits) and emails it through Resend. It needs the Worker secret `RESEND_API_KEY` (set in the Cloudflare dashboard, never in the repo) and `INQUIRY_TO` / `INQUIRY_FROM` in `wrangler.jsonc` `vars`; without them the form tells visitors to call. Test locally with `npx wrangler dev` (pass `--var RESEND_API_URL:<stand-in server>` so no real email is sent).
 - **Icons:** Lucide icons (https://lucide.dev, ISC) are pasted inline as `<svg class="lucide lucide-NAME ...">` elements; copy an existing one to reuse it. Lucide has no brand logos, so the Facebook icon is a hand-kept path.
 
 ---
@@ -35,6 +36,7 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
 /
 ├── CLAUDE.md                 # This instructions file for Claude Code
 ├── wrangler.jsonc            # Cloudflare Worker config (assets directory + previews block)
+├── src/worker.js             # Worker code for /api/* (wholesale inquiry form → email)
 ├── tailwind.config.js        # Tailwind content paths (build input)
 ├── styles/site.css           # Tailwind source (@tailwind directives)
 ├── scripts/build-css.sh      # Compiles styles/site.css -> assets/site.css

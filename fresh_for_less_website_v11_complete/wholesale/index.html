@@ -105,7 +105,7 @@
       </div>
       <h1 class="text-2xl sm:text-3xl font-extrabold text-stone-900">Commercial &amp; Wholesale Customer Accounts</h1>
       <p class="text-stone-600 text-base leading-relaxed">
-        If you are an existing restaurant, market, paletería, café, or commercial wholesale customer of Morales Produce Co., you can reach our wholesale dispatch and ordering team directly below.
+        Existing restaurant, market, paletería, café and commercial customers of Morales Produce Co. can reach wholesale dispatch directly below. New to us? <a href="#inquiry" class="font-semibold text-[#2D5A34] hover:underline">Request a wholesale account</a>.
       </p>
     </div>
 
@@ -141,7 +141,101 @@
         </div>
       </div>
     </div>
+
+    <!-- New Wholesale Account Inquiry -->
+    <section id="inquiry" class="bg-white border border-stone-200 rounded-2xl p-6 sm:p-8 space-y-5 shadow-xs scroll-mt-28">
+      <div class="space-y-2">
+        <span class="text-xs font-bold text-[#2D5A34] uppercase tracking-wide">New Wholesale Accounts</span>
+        <h2 class="text-xl font-bold text-stone-900">Request a Wholesale Account</h2>
+        <p class="text-sm text-stone-600 leading-relaxed">
+          Restaurants, markets, paleterías, cafés, food trucks and community programs across the Albuquerque metro, Rio Rancho and Santa Fe: tell us what you need and the family will call you back.
+        </p>
+      </div>
+
+      <div id="inquiry-status" role="status" aria-live="polite" class="hidden rounded-xl border p-4 text-sm"></div>
+
+      <form id="inquiry-form" action="/api/wholesale-inquiry" method="post" class="grid grid-cols-1 sm:grid-cols-2 gap-4" novalidate>
+        <div>
+          <label for="f-business" class="block text-sm font-semibold text-stone-800 mb-1">Business name <span class="text-[#8C271E]">*</span></label>
+          <input id="f-business" name="business" type="text" required maxlength="120" autocomplete="organization" class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base text-stone-900 focus:border-[#2D5A34] focus:outline-none focus:ring-2 focus:ring-[#2D5A34]/30">
+        </div>
+        <div>
+          <label for="f-name" class="block text-sm font-semibold text-stone-800 mb-1">Your name <span class="text-[#8C271E]">*</span></label>
+          <input id="f-name" name="name" type="text" required maxlength="120" autocomplete="name" class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base text-stone-900 focus:border-[#2D5A34] focus:outline-none focus:ring-2 focus:ring-[#2D5A34]/30">
+        </div>
+        <div>
+          <label for="f-phone" class="block text-sm font-semibold text-stone-800 mb-1">Phone <span class="text-[#8C271E]">*</span></label>
+          <input id="f-phone" name="phone" type="tel" required maxlength="40" autocomplete="tel" class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base text-stone-900 focus:border-[#2D5A34] focus:outline-none focus:ring-2 focus:ring-[#2D5A34]/30">
+        </div>
+        <div>
+          <label for="f-email" class="block text-sm font-semibold text-stone-800 mb-1">Email</label>
+          <input id="f-email" name="email" type="email" maxlength="160" autocomplete="email" class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base text-stone-900 focus:border-[#2D5A34] focus:outline-none focus:ring-2 focus:ring-[#2D5A34]/30">
+        </div>
+        <div>
+          <label for="f-type" class="block text-sm font-semibold text-stone-800 mb-1">Type of business</label>
+          <select id="f-type" name="type" class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base text-stone-900 focus:border-[#2D5A34] focus:outline-none focus:ring-2 focus:ring-[#2D5A34]/30">
+            <option value="">Choose one</option>
+            <option>Restaurant</option>
+            <option>Market / grocery</option>
+            <option>Paletería / café</option>
+            <option>Food truck</option>
+            <option>Non-profit / community program</option>
+            <option>Other</option>
+          </select>
+        </div>
+        <div>
+          <label for="f-city" class="block text-sm font-semibold text-stone-800 mb-1">City / area</label>
+          <input id="f-city" name="city" type="text" maxlength="80" autocomplete="address-level2" placeholder="e.g. Rio Rancho" class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base text-stone-900 focus:border-[#2D5A34] focus:outline-none focus:ring-2 focus:ring-[#2D5A34]/30">
+        </div>
+        <div class="sm:col-span-2">
+          <label for="f-details" class="block text-sm font-semibold text-stone-800 mb-1">What do you need? <span class="text-[#8C271E]">*</span></label>
+          <textarea id="f-details" name="details" required maxlength="2000" rows="4" placeholder="Products, rough weekly volume, delivery days…" class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base text-stone-900 focus:border-[#2D5A34] focus:outline-none focus:ring-2 focus:ring-[#2D5A34]/30"></textarea>
+        </div>
+        <!-- Spam trap: hidden from people, bots fill it in. -->
+        <div class="hidden" aria-hidden="true">
+          <label for="f-website">Website</label>
+          <input id="f-website" name="website" type="text" tabindex="-1" autocomplete="off">
+        </div>
+        <input type="hidden" name="started_at" id="f-started">
+        <div class="sm:col-span-2 flex flex-col sm:flex-row sm:items-center gap-3">
+          <button id="inquiry-submit" type="submit" class="inline-flex items-center justify-center gap-2 bg-[#2D5A34] hover:bg-[#234729] disabled:opacity-60 text-white font-bold text-sm px-6 py-3 rounded-xl transition">
+            Send Inquiry
+          </button>
+          <p class="text-xs text-stone-500">Prefer to talk? Call <a href="tel:5057175380" class="font-semibold text-[#2D5A34] hover:underline">(505) 717-5380</a>. We only use your details to reply, see our <a href="/privacy/" class="underline">Privacy Policy</a>.</p>
+        </div>
+      </form>
+    </section>
   </div>
+
+  <script>
+    (function () {
+      var form = document.getElementById('inquiry-form');
+      var status = document.getElementById('inquiry-status');
+      var button = document.getElementById('inquiry-submit');
+      document.getElementById('f-started').value = Date.now();
+      function show(ok, text) {
+        status.className = 'rounded-xl border p-4 text-sm ' + (ok ? 'bg-[#EBF2EB] border-[#D0E2D2] text-[#234729]' : 'bg-[#FBF6F5] border-[#F0D5D2] text-[#721F18]');
+        status.textContent = text;
+      }
+      var sent = 'Thank you! Your inquiry is on its way. The Morales family will call you back soon.';
+      var params = new URLSearchParams(location.search);
+      if (params.get('inquiry') === 'sent') show(true, sent);
+      if (params.get('inquiry') === 'error') show(false, "Something went wrong sending your inquiry. Please call (505) 717-5380.");
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (!form.checkValidity()) { form.reportValidity(); return; }
+        button.disabled = true; button.textContent = 'Sending…';
+        fetch(form.action, { method: 'POST', body: new FormData(form), headers: { Accept: 'application/json' } })
+          .then(function (r) { return r.json(); })
+          .then(function (res) {
+            if (res.ok) { form.reset(); form.classList.add('hidden'); show(true, sent); }
+            else { show(false, res.error || 'Something went wrong. Please call (505) 717-5380.'); }
+          })
+          .catch(function () { show(false, 'Something went wrong. Please call (505) 717-5380.'); })
+          .finally(function () { button.disabled = false; button.textContent = 'Send Inquiry'; status.scrollIntoView({ block: 'nearest' }); });
+      });
+    })();
+  </script>
 
 
 </main>
