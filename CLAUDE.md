@@ -10,6 +10,7 @@ This repository contains the static multi-page website for **Fresh For Less** (D
 - **Worker code (`src/worker.js`):** only `/api/*` runs code (`run_worker_first` in `wrangler.jsonc`); every other path is served straight from the assets. `POST /api/wholesale-inquiry` takes the form on `/wholesale/#inquiry`, checks it (hidden `website` spam field, `started_at` time check, field limits) and emails it through Postmark. It needs the Worker secret `POSTMARK_SERVER_TOKEN` (set in the Cloudflare dashboard, never in the repo) and `INQUIRY_TO` / `INQUIRY_FROM` in `wrangler.jsonc` `vars` (the From address must be a confirmed Postmark sender signature or on a verified domain); without them the form tells visitors to call. Test locally with `npx wrangler dev` (pass `--var POSTMARK_API_URL:<stand-in server>` so no real email is sent).
 - **Photos (WebP copies):** each `<img src="/images/NAME.jpg">` (except the shop's `#main-product-img`, whose `src` the thumbnail buttons swap) is wrapped as `<picture class="contents"><source type="image/webp" srcset="/images/webp/NAME-400.webp 400w, ..." sizes="..."><img ...></picture>`. The JPEG stays as the fallback, so keep both. After adding or replacing a photo, run `python3 scripts/make-webp.py` (add `--force` when replacing one) and copy the pattern from an image in a similar spot; `sizes` is the photo's displayed width at each breakpoint, and for `object-cover` photos the cropped width, which can be wider than the box.
 - **Logo:** a red chile with a green stem in a green ring, an inline `<svg viewBox="0 0 48 48">` at the start of every page's header link; `favicon.svg` is the same drawing, and `favicon.ico` / `apple-touch-icon.png` are rendered from it. Change all of them together.
+- **Family pages (`/family/<slug>/`):** one page per person in the Family Team below, linked from the About page's "Meet the Family" cards and from each other ("Meet the Rest of the Family"). They share the About page's header, nav and footer with `../../` links. When a person's role or photo changes, update their page and their About card together; a new member needs a page, an About card link, a link on every other family page and a sitemap entry. Only label a photo as one person when they are alone in it.
 - **Seasonal banner:** the home page has a "Holiday gifts" `<section>` right after the hero, marked with a comment. Remove it after the holidays.
 - **Icons:** Lucide icons (https://lucide.dev, ISC) are pasted inline as `<svg class="lucide lucide-NAME ...">` elements; copy an existing one to reuse it. Lucide has no brand logos, so the Facebook icon is a hand-kept path.
 
@@ -52,7 +53,8 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
     ├── assets/site.css           # Compiled Tailwind stylesheet (generated; do not hand-edit)
     ├── favicon.svg, favicon.ico, apple-touch-icon.png   # Browser and home-screen icons
     ├── sitemap.xml               # XML sitemap for moralesproduce.com
-    ├── about/index.html          # Our Family story & team profiles
+    ├── about/index.html          # Our Family story & team profiles ("Meet the Family" cards link to /family/)
+    ├── family/<slug>/index.html  # One page per family member: jl, lu, jose-luis-sr, cris, tio-jorge
     ├── chile/index.html          # Red & Green Chile page (roasting, ristras, sacks)
     ├── produce/index.html        # Everyday produce, spices, Tonalá ceramics, La Michoacana, Tío Jorge's beef jerky
     ├── shop/index.html           # Online shop (Square checkout links + bulk sack info)
