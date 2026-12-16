@@ -23,11 +23,11 @@ This repository contains the static multi-page website for **Fresh For Less** (D
 - **Phone:** (505) 717-5380 (`tel:5057175380`)
 - **Hours:** Mon–Sat 8:00 am–5:30 pm | Sun 8:00 am–5:00 pm
 - **Social:** `https://facebook.com/fresh4lessnm` (`@fresh4lessnm`)
-- **Family Team:**
-  - **JL Morales Jr.:** Operations, wholesale dispatch, transport trucks
-  - **Lu Morales:** Agronomy & quality lead (M.S. in Horticulture from Texas A&M)
+- **Family Team** (full names are approved for the public site):
+  - **JL Morales Jr.** (Jose Luis "JL" Morales Jr.): Operations, wholesale dispatch, transport trucks
+  - **Lu Morales** (Elda Ludim "Lu" Morales; JL's wife): Agronomy & quality lead (M.S. in Horticulture from Texas A&M)
   - **Jose Luis Morales Sr.:** Front counter & customer care
-  - **Cris Morales:** Sales & field operations
+  - **Cris Morales** (Cristobal "Cris" Morales; JL's brother): Sales & field operations
   - **Jorge Morales ("Tío Jorge"):** Uncle; the family's swiss army knife: mechanic, deliveries, produce stocking, and makes the beef jerky
 
 ---
