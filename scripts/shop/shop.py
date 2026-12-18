@@ -17,6 +17,7 @@ Environment:
                           proxy adds the real token, so it never appears in code or logs.
 """
 import argparse
+import csv
 import datetime
 import json
 import mimetypes
@@ -526,6 +527,144 @@ def cmd_photo(args):
         print(f"DONE photo {i + 1}: {os.path.basename(p)}")
 
 
+# ---------- orders ----------
+
+ORDER_SOURCE = "Fresh For Less website"
+try:
+    from zoneinfo import ZoneInfo
+    DENVER = ZoneInfo("America/Denver")
+except Exception:  # pragma: no cover
+    DENVER = datetime.timezone(datetime.timedelta(hours=-7))
+
+
+def website_orders(cfg, states, days):
+    """Paid website orders only: the online location and order source "Fresh For Less website".
+    The ERP's invoice orders (another location, source "Morales Produce") are never read."""
+    since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    out, cursor = [], None
+    while True:
+        body = {"location_ids": [cfg["location_id"]], "limit": 100, "query": {
+            "filter": {"state_filter": {"states": states}, "source_filter": {"source_names": [ORDER_SOURCE]},
+                       "date_time_filter": {"created_at": {"start_at": since}}},
+            "sort": {"sort_field": "CREATED_AT", "sort_order": "DESC"}}}
+        if cursor:
+            body["cursor"] = cursor
+        d = api("POST", "/v2/orders/search", body)
+        out += [o for o in d.get("orders", []) if o.get("location_id") == cfg["location_id"]
+                and (o.get("source") or {}).get("name") == ORDER_SOURCE]
+        cursor = d.get("cursor")
+        if not cursor:
+            return out
+
+
+def order_paid(o):
+    return bool(o.get("tenders")) and (o.get("net_amount_due_money") or {}).get("amount", 1) == 0
+
+
+def order_fulfillment(o):
+    fs = [f for f in o.get("fulfillments") or [] if f.get("type") in ("SHIPMENT", "PICKUP")]
+    return fs[0] if fs else None
+
+
+def order_recipient(f):
+    if not f:
+        return {}
+    det = f.get("shipment_details") if f["type"] == "SHIPMENT" else f.get("pickup_details")
+    return (det or {}).get("recipient") or {}
+
+
+def order_when(o):
+    t = datetime.datetime.fromisoformat(o["created_at"].replace("Z", "+00:00")).astimezone(DENVER)
+    return t.strftime("%a %b %-d, %-I:%M %p")
+
+
+def order_items(o):
+    return ", ".join(f"{li.get('quantity')} x {li.get('name')}" + (f" ({li['variation_name']})" if li.get("variation_name") else "")
+                     for li in o.get("line_items") or [])
+
+
+def describe_order(o):
+    f = order_fulfillment(o)
+    r = order_recipient(f)
+    a = r.get("address") or {}
+    if f and f["type"] == "SHIPMENT":
+        how = f"SHIP to {r.get('display_name') or '?'}, {a.get('locality', '?')}, {a.get('administrative_district_level_1', '')}"
+        det = f.get("shipment_details") or {}
+        if det.get("tracking_number"):
+            how += f"  tracking {det.get('carrier') or ''} {det['tracking_number']}"
+    elif f:
+        how = f"PICKUP for {r.get('display_name') or '?'}" + (f" {r['phone_number']}" if r.get("phone_number") else "")
+    else:
+        how = "no delivery info"
+    done = f and f.get("state") == "COMPLETED"
+    status = "done" if done or o.get("state") == "COMPLETED" else ("to do" if order_paid(o) else "NOT PAID")
+    return (f"{o.get('reference_id') or o['id']}  {order_when(o)}  {dollars(o['total_money']['amount'])}  [{status}]\n"
+            f"   {order_items(o)}\n   {how}")
+
+
+def cmd_orders(args):
+    cfg = need_config()
+    states = ["OPEN", "COMPLETED"] if args.all else ["OPEN"]
+    orders = [o for o in website_orders(cfg, states, args.days) if order_paid(o)]
+    if not args.all:
+        orders = [o for o in orders if (order_fulfillment(o) or {}).get("state") != "COMPLETED"]
+    if args.csv:
+        ship = [o for o in orders if (order_fulfillment(o) or {}).get("type") == "SHIPMENT"
+                and order_fulfillment(o).get("state") != "COMPLETED"]
+        with open(args.csv, "w", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(["Order ID", "Name", "Company", "Address", "Address 2", "City", "State", "Zip", "Country",
+                        "Email", "Phone", "Items", "Order Total"])
+            for o in ship:
+                r = order_recipient(order_fulfillment(o))
+                a = r.get("address") or {}
+                w.writerow([o.get("reference_id") or o["id"], r.get("display_name", ""), a.get("organization", ""),
+                            a.get("address_line_1", ""), a.get("address_line_2", ""), a.get("locality", ""),
+                            a.get("administrative_district_level_1", ""), a.get("postal_code", ""), a.get("country", "US"),
+                            r.get("email_address", ""), r.get("phone_number", ""), order_items(o),
+                            f"{o['total_money']['amount'] / 100:.2f}"])
+        print(f"Wrote {len(ship)} shipping order(s) to {args.csv} for Pirate Ship (Import spreadsheet).")
+        return
+    if not orders:
+        print(f"No {'' if args.all else 'open '}website orders in the last {args.days} days ({ENV}).")
+        return
+    n_ship = sum(1 for o in orders if (order_fulfillment(o) or {}).get("type") == "SHIPMENT")
+    print(f"{len(orders)} {'' if args.all else 'open '}website order(s) ({ENV}): {n_ship} to ship, {len(orders) - n_ship} pickup\n")
+    for o in orders:
+        print(describe_order(o) + "\n")
+
+
+def cmd_fulfill(args):
+    """Mark a website order shipped (with tracking) or picked up."""
+    cfg = need_config()
+    ref = args.order.upper()
+    hits = [o for o in website_orders(cfg, ["OPEN", "COMPLETED"], 120) if (o.get("reference_id") or "").upper() == ref or o["id"] == args.order]
+    if not hits:
+        sys.exit(f"No website order {args.order} in the last 120 days. Run 'orders' to see them.")
+    o = hits[0]
+    f = order_fulfillment(o)
+    if not order_paid(o):
+        sys.exit(f"{ref} isn't paid, so it can't be marked done.")
+    if not f:
+        sys.exit(f"{ref} has no shipping or pickup details.")
+    if f.get("state") == "COMPLETED":
+        sys.exit(f"{ref} is already marked done.")
+    if f["type"] == "SHIPMENT" and not args.tracking:
+        sys.exit(f"{ref} ships: give the tracking number with --tracking.")
+    print(describe_order(o))
+    print(f"Will mark it {'SHIPPED by ' + args.carrier + ' tracking ' + args.tracking if f['type'] == 'SHIPMENT' else 'PICKED UP'}.")
+    if not args.save:
+        print("\nDRY RUN: nothing saved. Add --save to do it.")
+        return
+    upd = {"uid": f["uid"], "state": "COMPLETED"}
+    if f["type"] == "SHIPMENT":
+        upd["shipment_details"] = {"carrier": args.carrier, "tracking_number": args.tracking,
+                                   "shipped_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    api("PUT", f"/v2/orders/{o['id']}", {"idempotency_key": key(), "order": {
+        "location_id": o["location_id"], "version": o["version"], "fulfillments": [upd], "state": "COMPLETED"}})
+    print("DONE")
+
+
 # ---------- shipping ----------
 
 def cmd_shipping(args):
@@ -611,6 +750,17 @@ def main():
     s.add_argument("--primary", action="store_true")
     s.add_argument("--save", action="store_true")
 
+    s = sub.add_parser("orders", help="paid website orders to pack, ship or hand over")
+    s.add_argument("--all", action="store_true", help="include orders already shipped or picked up")
+    s.add_argument("--days", type=int, default=30)
+    s.add_argument("--csv", help="write the orders to ship to this file, for Pirate Ship's spreadsheet import")
+
+    s = sub.add_parser("fulfill", help="mark a website order shipped (with tracking) or picked up")
+    s.add_argument("order", help="the WEB-... reference")
+    s.add_argument("--tracking")
+    s.add_argument("--carrier", default="USPS")
+    s.add_argument("--save", action="store_true")
+
     s = sub.add_parser("shipping", help="show or set the flat shipping price per order")
     s.add_argument("--fee", help="flat price per order, e.g. 8.99")
     s.add_argument("--free-over", help="free shipping on orders of at least this much; 'none' to turn off")
@@ -619,7 +769,7 @@ def main():
     args = p.parse_args()
     try:
         {"setup": cmd_setup, "list": cmd_list, "show": cmd_show, "add": cmd_add, "adopt": cmd_adopt,
-         "set-price": cmd_set_price, "stock": cmd_stock, "photo": cmd_photo, "shipping": cmd_shipping,
+         "set-price": cmd_set_price, "stock": cmd_stock, "photo": cmd_photo, "shipping": cmd_shipping, "orders": cmd_orders, "fulfill": cmd_fulfill,
          "hide": lambda a: cmd_visibility(a, False), "show-on-site": lambda a: cmd_visibility(a, True)}[args.cmd](args)
     except SquareError as e:
         sys.exit(str(e))
