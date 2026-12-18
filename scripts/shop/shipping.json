@@ -1,0 +1,12 @@
+{
+  "production": {
+    "name": "USPS shipping",
+    "flat_fee_cents": null,
+    "free_over_cents": null
+  },
+  "sandbox": {
+    "name": "USPS shipping (test)",
+    "flat_fee_cents": 899,
+    "free_over_cents": 5000
+  }
+}

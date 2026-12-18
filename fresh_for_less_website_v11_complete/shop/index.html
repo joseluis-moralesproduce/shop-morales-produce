@@ -134,7 +134,7 @@
     </div>
 
     <!-- Active Featured Product: Hatch Red Chile Pods 14 oz -->
-    <div class="bg-white border-2 border-[#2D5A34]/20 rounded-3xl overflow-hidden shadow-sm grid grid-cols-1 md:grid-cols-2 gap-8 md:items-start p-6 sm:p-8">
+    <div data-product-slug="hatch-red-chile-pods" class="bg-white border-2 border-[#2D5A34]/20 rounded-3xl overflow-hidden shadow-sm grid grid-cols-1 md:grid-cols-2 gap-8 md:items-start p-6 sm:p-8">
       
       <!-- Gallery Column -->
       <div class="space-y-3">
@@ -159,14 +159,14 @@
       <div class="space-y-6">
         <div class="space-y-2">
           <div class="flex items-center gap-2">
-            <span class="text-xs uppercase font-extrabold text-[#8C271E] bg-[#FBF6F5] border border-[#F0D5D2] px-2.5 py-0.5 rounded-full">In Stock &bull; Ready to Ship</span>
+            <span data-stock-badge class="text-xs uppercase font-extrabold text-[#8C271E] bg-[#FBF6F5] border border-[#F0D5D2] px-2.5 py-0.5 rounded-full">In Stock &bull; Ready to Ship</span>
             <span class="text-xs text-stone-500 font-mono">SKU: MP073</span>
           </div>
           <h2 class="text-2xl sm:text-3xl font-extrabold text-stone-900 leading-tight">
             Hatch Red Chile Pods (Medium)
           </h2>
           <div class="flex items-baseline gap-3 pt-1">
-            <span class="text-3xl font-black text-stone-900">$10.00</span>
+            <span data-price class="text-3xl font-black text-stone-900">$10.00</span>
             <span class="text-xs text-stone-500 font-medium">per 14 oz sealed pouch</span>
           </div>
         </div>
@@ -198,7 +198,7 @@
         <!-- Purchase & Shipping Action Box -->
         <div class="space-y-3 pt-2">
           <!-- Buy Online Button -->
-          <a id="square-buy-pods-btn" href="https://square.link/u/YV2Mk0fc" target="_blank" rel="noopener noreferrer" class="w-full bg-[#8C271E] hover:bg-[#721F18] text-white py-3.5 px-6 rounded-xl font-bold text-sm text-center flex items-center justify-center gap-2 shadow-xs transition">
+          <a id="square-buy-pods-btn" data-buy href="https://square.link/u/YV2Mk0fc" target="_blank" rel="noopener noreferrer" class="w-full bg-[#8C271E] hover:bg-[#721F18] text-white py-3.5 px-6 rounded-xl font-bold text-sm text-center flex items-center justify-center gap-2 shadow-xs transition">
             <svg class="lucide lucide-shopping-bag w-4 h-4" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 10a4 4 0 0 1-8 0" /> <path d="M3.103 6.034h17.794" /> <path d="M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z" /></svg> Buy Now with Square ($10.00)
           </a>
 
@@ -207,12 +207,18 @@
             <div class="flex items-center gap-1.5 font-bold text-[#2D5A34]">
               <svg class="lucide lucide-truck w-3.5 h-3.5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2" /> <path d="M15 18H9" /> <path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14" /> <circle cx="17" cy="18" r="2" /> <circle cx="7" cy="18" r="2" /></svg> Shipping &amp; Pickup Options:
             </div>
-            <p>&bull; <strong>USPS Flat Rate Shipping:</strong> Shipped fast across the US via Pirate Ship discounted postage.</p>
-            <p>&bull; <strong>Free Local Store Pickup:</strong> Select in-store pickup at checkout to pick up at 102-B Sheriff's Posse Rd in Bernalillo.</p>
+            <p>&bull; <strong>USPS Shipping:</strong> one flat price per order<span data-ship-price></span>, packed by hand and shipped from Bernalillo.</p>
+            <p>&bull; <strong>Free Local Store Pickup:</strong> Choose store pickup at checkout and pick it up at 102-B Sheriff's Posse Rd in Bernalillo.</p>
           </div>
         </div>
       </div>
     </div>
+
+    <!-- More products from Square's Website Shop, filled in by /assets/shop.js -->
+    <section id="shop-more" aria-labelledby="shop-more-title" class="space-y-5" hidden>
+      <h2 id="shop-more-title" class="text-2xl font-extrabold text-stone-900">More From Our Shop</h2>
+      <div data-product-grid class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+    </section>
 
     <!-- Secondary Product: Full 10 lb+ Sacks (In-Store & Truckload) -->
     <div class="bg-white border border-stone-200 rounded-3xl p-6 sm:p-8 grid grid-cols-1 md:grid-cols-2 gap-8 items-center shadow-xs">
@@ -253,6 +259,84 @@
   </div>
 
 </main>
+
+  <!-- Online cart (shown by /assets/shop.js once the shop is connected to Square) -->
+  <button type="button" id="cart-open" class="hidden fixed right-4 bottom-20 sm:bottom-6 z-50 bg-[#2D5A34] hover:bg-[#234729] text-white rounded-full shadow-lg px-5 py-3 font-bold text-sm flex items-center gap-2 focus:outline-none focus:ring-4 focus:ring-[#2D5A34]/40">
+    <svg class="lucide lucide-shopping-bag w-5 h-5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 10a4 4 0 0 1-8 0" /> <path d="M3.103 6.034h17.794" /> <path d="M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z" /></svg>
+    <span>Cart (<span data-cart-count>0</span>)</span>
+  </button>
+  <p id="cart-status" class="sr-only" role="status" aria-live="polite"></p>
+
+  <dialog id="cart" aria-labelledby="cart-title" class="w-full max-w-md rounded-2xl p-0 shadow-2xl backdrop:bg-black/40">
+    <div class="p-5 sm:p-6 space-y-5">
+      <div class="flex items-center justify-between">
+        <h2 id="cart-title" class="text-xl font-extrabold text-stone-900">Your Cart</h2>
+        <button type="button" data-cart-close class="rounded-lg p-2 text-stone-500 hover:text-stone-900 hover:bg-stone-100" aria-label="Close cart">
+          <svg class="lucide lucide-x w-5 h-5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /> <path d="m6 6 12 12" /></svg>
+        </button>
+      </div>
+      <p data-cart-empty class="text-sm text-stone-600">Your cart is empty.</p>
+      <ul data-cart-lines class="divide-y divide-stone-200"></ul>
+      <fieldset data-cart-delivery class="space-y-2">
+        <legend class="text-sm font-bold text-stone-900 mb-1">How do you want it?</legend>
+        <label class="flex items-start gap-3 rounded-xl border border-stone-200 p-3 cursor-pointer has-[:checked]:border-[#2D5A34] has-[:checked]:bg-[#EBF2EB]">
+          <input type="radio" name="delivery" value="ship" class="mt-1 accent-[#2D5A34]">
+          <span class="text-sm"><strong>Ship it to me</strong> <span class="block text-stone-600" data-ship-option></span></span>
+        </label>
+        <label class="flex items-start gap-3 rounded-xl border border-stone-200 p-3 cursor-pointer has-[:checked]:border-[#2D5A34] has-[:checked]:bg-[#EBF2EB]">
+          <input type="radio" name="delivery" value="pickup" class="mt-1 accent-[#2D5A34]">
+          <span class="text-sm"><strong>Free store pickup</strong> <span class="block text-stone-600">102-B Sheriff's Posse Rd, Bernalillo</span></span>
+        </label>
+      </fieldset>
+      <dl class="text-sm space-y-1 border-t border-stone-200 pt-4">
+        <div class="flex justify-between"><dt class="text-stone-600">Subtotal</dt><dd data-cart-subtotal class="font-semibold">$0.00</dd></div>
+        <div class="flex justify-between"><dt class="text-stone-600">Shipping</dt><dd data-cart-shipping class="font-semibold">-</dd></div>
+        <div class="flex justify-between text-base pt-1"><dt class="font-bold text-stone-900">Total</dt><dd data-cart-total class="font-black text-stone-900">$0.00</dd></div>
+      </dl>
+      <p data-cart-error class="text-sm font-semibold text-[#8C271E]" role="alert"></p>
+      <button type="button" data-cart-checkout class="w-full bg-[#8C271E] hover:bg-[#721F18] disabled:opacity-60 text-white py-3.5 px-6 rounded-xl font-bold text-sm">Check Out Securely with Square</button>
+      <p class="text-xs text-stone-500 text-center">You'll pay on Square's secure checkout page, then come back here.</p>
+    </div>
+  </dialog>
+
+  <template id="tpl-cart-line">
+    <li class="py-3 flex gap-3 items-center">
+      <img data-line-img alt="" class="w-14 h-14 rounded-lg object-cover border border-stone-200 bg-stone-50" width="56" height="56">
+      <div class="flex-1 min-w-0">
+        <p data-line-name class="text-sm font-bold text-stone-900 truncate"></p>
+        <p data-line-price class="text-xs text-stone-600"></p>
+        <p data-line-note class="text-xs text-[#8C271E] font-semibold"></p>
+      </div>
+      <div class="flex items-center gap-1">
+        <button type="button" data-line-minus class="w-8 h-8 rounded-lg border border-stone-300 hover:bg-stone-100 font-bold">&minus;</button>
+        <span data-line-qty class="w-7 text-center text-sm font-bold"></span>
+        <button type="button" data-line-plus class="w-8 h-8 rounded-lg border border-stone-300 hover:bg-stone-100 font-bold">+</button>
+      </div>
+    </li>
+  </template>
+
+  <template id="tpl-product">
+    <article class="bg-white border border-stone-200 rounded-3xl overflow-hidden shadow-xs flex flex-col">
+      <div class="aspect-[4/5] bg-stone-50 border-b border-stone-200">
+        <img data-product-img alt="" class="w-full h-full object-cover" width="600" height="750" loading="lazy" decoding="async">
+      </div>
+      <div class="p-5 space-y-3 flex flex-col flex-1">
+        <div class="flex flex-wrap gap-2">
+          <span data-product-heat hidden class="text-xs font-bold text-[#8C271E] bg-[#FBF6F5] border border-[#F0D5D2] px-2.5 py-0.5 rounded-full"></span>
+          <span data-product-pickup hidden class="text-xs font-bold text-[#2D5A34] bg-[#EBF2EB] border border-[#D0E2D2] px-2.5 py-0.5 rounded-full">Store pickup only</span>
+        </div>
+        <h3 data-product-name class="text-lg font-extrabold text-stone-900 leading-tight"></h3>
+        <p data-product-desc class="text-sm text-stone-600 leading-relaxed flex-1"></p>
+        <select data-product-variation hidden class="w-full rounded-lg border border-stone-300 text-sm p-2" aria-label="Size"></select>
+        <div class="flex items-center justify-between gap-3 pt-1">
+          <span data-price class="text-2xl font-black text-stone-900"></span>
+          <button type="button" data-add class="bg-[#8C271E] hover:bg-[#721F18] disabled:bg-stone-400 text-white py-2.5 px-4 rounded-xl font-bold text-sm">Add to Cart</button>
+        </div>
+      </div>
+    </article>
+  </template>
+
+  <script src="/assets/shop.js" defer></script>
 
   <!-- Mobile Sticky Quick-Action Bar -->
   <nav aria-label="Call or get directions" class="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-stone-200 p-2 flex gap-2 shadow-lg">

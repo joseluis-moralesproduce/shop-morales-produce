@@ -1,0 +1,273 @@
+// Fresh For Less online cart. Products, prices and stock come from /api/shop/products (Square).
+// If the shop isn't connected, nothing here runs and the page keeps its plain "Buy" link.
+(function () {
+  "use strict";
+
+  var CART_KEY = "ffl-cart-v1";
+  var shop = null; // response of /api/shop/products
+  var byVariation = {}; // variation id -> { product, variation }
+  var cart = loadCart(); // { mode, items: { variationId: qty }, delivery }
+
+  var $ = function (sel, root) { return (root || document).querySelector(sel); };
+  var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+
+  function money(cents) { return "$" + (cents / 100).toFixed(2); }
+
+  function loadCart() {
+    try {
+      var c = JSON.parse(localStorage.getItem(CART_KEY) || "null");
+      if (c && typeof c.items === "object") return c;
+    } catch (e) {}
+    return { mode: null, items: {}, delivery: null };
+  }
+  function saveCart() {
+    try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch (e) {}
+  }
+  function cartCount() {
+    return Object.keys(cart.items).reduce(function (n, id) { return n + cart.items[id]; }, 0);
+  }
+  function label(p, v) { return v.name && p.variations.length > 1 ? p.name + " (" + v.name + ")" : p.name; }
+  function announce(text) {
+    var s = $("#cart-status");
+    if (s) { s.textContent = ""; setTimeout(function () { s.textContent = text; }, 50); }
+  }
+
+  fetch("/api/shop/products", { headers: { Accept: "application/json" } })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (data) { if (data && data.ready) start(data); })
+    .catch(function () {});
+
+  function start(data) {
+    shop = data;
+    data.products.forEach(function (p) {
+      p.variations.forEach(function (v) { byVariation[v.id] = { product: p, variation: v }; });
+    });
+    // A cart saved against the other Square account (test vs live) or with products no longer sold is cleaned up.
+    if (cart.mode !== data.mode) cart = { mode: data.mode, items: {}, delivery: null };
+    Object.keys(cart.items).forEach(function (id) {
+      var hit = byVariation[id];
+      if (!hit || hit.variation.stock < 1) delete cart.items[id];
+      else cart.items[id] = Math.min(cart.items[id], hit.variation.stock);
+    });
+    saveCart();
+
+    var shown = {};
+    $$("[data-product-slug]").forEach(function (el) {
+      var p = data.products.find(function (x) { return x.slug === el.getAttribute("data-product-slug"); });
+      if (p) { shown[p.slug] = true; upgradeStatic(el, p); }
+    });
+    var more = data.products.filter(function (p) { return !shown[p.slug]; });
+    if (more.length && $("#shop-more")) {
+      var grid = $("[data-product-grid]");
+      more.forEach(function (p) { grid.appendChild(card(p)); });
+      $("#shop-more").hidden = false;
+    }
+
+    var s = data.shipping;
+    var shipText = money(s.fee_cents) + " per order" + (s.free_over_cents ? ", free over " + money(s.free_over_cents) : "");
+    var noteText = " (" + money(s.fee_cents) + (s.free_over_cents ? ", free on orders over " + money(s.free_over_cents) : "") + ")";
+    $$("[data-ship-price]").forEach(function (el) { el.textContent = noteText; });
+    var opt = $("[data-ship-option]");
+    if (opt) opt.textContent = "USPS, " + shipText;
+
+    setupCart();
+    renderCart();
+  }
+
+  // The hand-built product block at the top of the page: live price, stock and an Add to Cart button.
+  function upgradeStatic(el, p) {
+    var v = p.variations[0];
+    var price = $("[data-price]", el);
+    if (price) price.textContent = money(v.price_cents);
+    var badge = $("[data-stock-badge]", el);
+    if (badge) badge.innerHTML = v.stock > 0 ? (p.fulfillment === "ship" ? "In Stock &bull; Ready to Ship" : "In Stock &bull; Store Pickup") : "Sold Out";
+    var link = $("[data-buy]", el);
+    if (!link) return;
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = link.className + " disabled:bg-stone-400";
+    btn.setAttribute("data-add", "");
+    var icon = link.querySelector("svg");
+    if (icon) btn.appendChild(icon.cloneNode(true));
+    btn.appendChild(document.createTextNode(" Add to Cart (" + money(v.price_cents) + ")"));
+    wireAdd(btn, p, function () { return v; });
+    link.replaceWith(btn);
+  }
+
+  function card(p) {
+    var node = $("#tpl-product").content.firstElementChild.cloneNode(true);
+    var img = $("[data-product-img]", node);
+    if (p.images.length) { img.src = p.images[0].url; img.alt = p.images[0].alt || p.name; }
+    else img.parentNode.remove();
+    $("[data-product-name]", node).textContent = p.name;
+    $("[data-product-desc]", node).textContent = p.description;
+    if (p.heat) { var h = $("[data-product-heat]", node); h.textContent = p.heat + " heat"; h.hidden = false; }
+    if (p.fulfillment === "pickup") $("[data-product-pickup]", node).hidden = false;
+    var select = $("[data-product-variation]", node);
+    if (p.variations.length > 1) {
+      p.variations.forEach(function (v) {
+        var o = document.createElement("option");
+        o.value = v.id;
+        o.textContent = v.name + " - " + money(v.price_cents) + (v.stock > 0 ? "" : " (sold out)");
+        select.appendChild(o);
+      });
+      select.hidden = false;
+    }
+    var current = function () {
+      return p.variations.find(function (v) { return v.id === select.value; }) || p.variations[0];
+    };
+    var price = $("[data-price]", node);
+    var btn = $("[data-add]", node);
+    var refresh = function () {
+      var v = current();
+      price.textContent = money(v.price_cents);
+      btn.disabled = v.stock < 1;
+      btn.textContent = v.stock < 1 ? "Sold Out" : "Add to Cart";
+    };
+    select.addEventListener("change", refresh);
+    refresh();
+    wireAdd(btn, p, current);
+    return node;
+  }
+
+  function wireAdd(btn, p, current) {
+    var v0 = current();
+    if (v0.stock < 1 && p.variations.length === 1) { btn.disabled = true; btn.lastChild.textContent = " Sold Out"; }
+    btn.addEventListener("click", function () {
+      var v = current();
+      var have = cart.items[v.id] || 0;
+      if (have >= v.stock) {
+        announce("We only have " + v.stock + " of " + label(p, v) + ".");
+        openCart();
+        return;
+      }
+      cart.items[v.id] = have + 1;
+      saveCart();
+      renderCart();
+      announce(label(p, v) + " added to your cart.");
+      openCart();
+    });
+  }
+
+  function setupCart() {
+    var dlg = $("#cart");
+    $("#cart-open").addEventListener("click", openCart);
+    $("[data-cart-close]").addEventListener("click", function () { dlg.close(); });
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
+    $$("input[name=delivery]").forEach(function (r) {
+      r.addEventListener("change", function () { cart.delivery = r.value; $("[data-cart-error]").textContent = ""; saveCart(); renderCart(); });
+    });
+    $("[data-cart-checkout]").addEventListener("click", checkout);
+  }
+
+  function openCart() {
+    var dlg = $("#cart");
+    if (dlg && !dlg.open) dlg.showModal();
+  }
+
+  function lines() {
+    return Object.keys(cart.items).filter(function (id) { return byVariation[id]; }).map(function (id) {
+      return { id: id, qty: cart.items[id], product: byVariation[id].product, variation: byVariation[id].variation };
+    });
+  }
+
+  function renderCart() {
+    var ls = lines();
+    var count = cartCount();
+    var openBtn = $("#cart-open");
+    openBtn.classList.toggle("hidden", count === 0); // a class, not the hidden attribute: "flex" would override it
+    $("[data-cart-count]").textContent = count;
+    openBtn.setAttribute("aria-label", "Open cart, " + count + (count === 1 ? " item" : " items"));
+
+    var list = $("[data-cart-lines]");
+    list.textContent = "";
+    var tpl = $("#tpl-cart-line");
+    var subtotal = 0;
+    var pickupOnly = [];
+    ls.forEach(function (l) {
+      var li = tpl.content.firstElementChild.cloneNode(true);
+      var img = $("[data-line-img]", li);
+      if (l.product.images.length) img.src = l.product.images[0].url; else img.remove();
+      $("[data-line-name]", li).textContent = label(l.product, l.variation);
+      $("[data-line-price]", li).textContent = money(l.variation.price_cents) + " each";
+      if (l.product.fulfillment === "pickup") { $("[data-line-note]", li).textContent = "Store pickup only"; pickupOnly.push(l); }
+      $("[data-line-qty]", li).textContent = l.qty;
+      var name = label(l.product, l.variation);
+      var minus = $("[data-line-minus]", li);
+      var plus = $("[data-line-plus]", li);
+      minus.setAttribute("aria-label", (l.qty === 1 ? "Remove " : "One less ") + name);
+      plus.setAttribute("aria-label", "One more " + name);
+      plus.disabled = l.qty >= l.variation.stock;
+      minus.addEventListener("click", function () { change(l.id, -1); });
+      plus.addEventListener("click", function () { change(l.id, 1); });
+      list.appendChild(li);
+      subtotal += l.variation.price_cents * l.qty;
+    });
+
+    $("[data-cart-empty]").hidden = ls.length > 0;
+    $("[data-cart-delivery]").hidden = ls.length === 0;
+    var shipRadio = $("input[name=delivery][value=ship]");
+    var pickRadio = $("input[name=delivery][value=pickup]");
+    shipRadio.disabled = pickupOnly.length > 0;
+    if (pickupOnly.length && cart.delivery === "ship") cart.delivery = "pickup";
+    shipRadio.checked = cart.delivery === "ship";
+    pickRadio.checked = cart.delivery === "pickup";
+    var shipOpt = $("[data-ship-option]");
+    if (pickupOnly.length) shipOpt.textContent = "Not available: " + label(pickupOnly[0].product, pickupOnly[0].variation) + " is store pickup only";
+
+    var s = shop.shipping;
+    var shipping = null;
+    if (cart.delivery === "pickup") shipping = 0;
+    if (cart.delivery === "ship") shipping = s.free_over_cents && subtotal >= s.free_over_cents ? 0 : s.fee_cents;
+    $("[data-cart-subtotal]").textContent = money(subtotal);
+    $("[data-cart-shipping]").textContent = shipping === null ? "Choose above" : shipping === 0 ? (cart.delivery === "pickup" ? "Free (pickup)" : "Free") : money(shipping);
+    $("[data-cart-total]").textContent = money(subtotal + (shipping || 0));
+    $("[data-cart-checkout]").disabled = ls.length === 0;
+    $("[data-cart-checkout]").hidden = ls.length === 0;
+  }
+
+  function change(id, delta) {
+    var hit = byVariation[id];
+    var q = (cart.items[id] || 0) + delta;
+    if (q <= 0) delete cart.items[id];
+    else cart.items[id] = Math.min(q, hit.variation.stock);
+    saveCart();
+    renderCart();
+    var after = cart.items[id] || 0;
+    announce(after ? label(hit.product, hit.variation) + ": " + after + " in cart." : label(hit.product, hit.variation) + " removed.");
+    var target = $("[data-cart-lines] li button");
+    if (!after && target) target.focus();
+  }
+
+  function checkout() {
+    var err = $("[data-cart-error]");
+    err.textContent = "";
+    if (!cart.delivery) { err.textContent = "Please choose shipping or store pickup."; return; }
+    var btn = $("[data-cart-checkout]");
+    btn.disabled = true;
+    btn.textContent = "Starting checkout...";
+    var items = lines().map(function (l) { return { variation_id: l.id, quantity: l.qty }; });
+    fetch("/api/shop/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ items: items, delivery: cart.delivery }),
+    })
+      .then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (d) {
+        if (d.url) { window.location.href = d.url; return; }
+        if (d.variation_id && typeof d.stock === "number" && byVariation[d.variation_id]) {
+          byVariation[d.variation_id].variation.stock = d.stock;
+          if (d.stock < 1) delete cart.items[d.variation_id];
+          else cart.items[d.variation_id] = Math.min(cart.items[d.variation_id] || 0, d.stock);
+          saveCart();
+          renderCart();
+        }
+        throw new Error(d.error || "We couldn't start checkout. Please try again, or call (505) 717-5380.");
+      })
+      .catch(function (e) {
+        err.textContent = e.message && e.message.indexOf("fetch") === -1 ? e.message : "We couldn't reach checkout. Please check your connection and try again.";
+        btn.disabled = false;
+        btn.textContent = "Check Out Securely with Square";
+      });
+  }
+})();

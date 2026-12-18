@@ -38,5 +38,45 @@
       }
     },
     "location_id": "L1F1K6YZGDD8Y"
+  },
+  "sandbox": {
+    "category_id": "EUNNUA356IO4AIPNAFSKKOJR",
+    "fields": {
+      "shop_featured": {
+        "id": "3FSLTOBBLYZ5V5DTRIG347VR",
+        "type": "BOOLEAN"
+      },
+      "shop_fulfillment": {
+        "id": "CEMBQXL4EPORWR7ZBRCXNIX3",
+        "options": {
+          "Pickup only": "7XMDLJSUGK2VNCXPJVNBLWOH",
+          "Ship or pickup": "3DGNTSXWLFOZ6FU56BO6X3GM"
+        },
+        "type": "SELECTION"
+      },
+      "shop_heat": {
+        "id": "X2HXS6V4TFUTMOKZO6PQS5CQ",
+        "options": {
+          "Extra hot": "ITISH4OTOBFOKVBI7JJSHXYN",
+          "Hot": "AXPVPRMM2BL6NOLCLQ3RXORC",
+          "Medium": "UYGIFPMGXCNMCDRHY76GVRK4",
+          "Mild": "42XWOYAEQ4XQRDB4SZGH54WY"
+        },
+        "type": "SELECTION"
+      },
+      "shop_live": {
+        "id": "QAQWOPCMJ36X63TXEAHRVEMA",
+        "type": "BOOLEAN"
+      },
+      "shop_slug": {
+        "id": "USHJ53MRX2LAC25UEBNXKCD6",
+        "type": "STRING"
+      },
+      "shop_sort": {
+        "id": "2NG3POOWVAS2SVIQ3FINPJYN",
+        "type": "NUMBER"
+      }
+    },
+    "location_id": "LQVR5ZASXRYT3"
   }
 }

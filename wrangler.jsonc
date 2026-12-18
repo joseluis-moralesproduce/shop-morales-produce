@@ -21,5 +21,9 @@
     "INQUIRY_TO": "joseluis@moralesproduce.com",
     "INQUIRY_FROM": "Fresh For Less Website <joseluis@moralesproduce.com>"
   },
+  // Limits how often one visitor can start a checkout (src/shop/api.js).
+  "ratelimits": [
+    { "name": "CHECKOUT_LIMIT", "namespace_id": "1101", "simple": { "limit": 10, "period": 60 } }
+  ],
   "previews": {}
 }
