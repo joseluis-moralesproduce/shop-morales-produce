@@ -44,6 +44,16 @@ The online store (Fresh For Less, retail) and the wholesale business (Morales Pr
 
 ---
 
+## Online Store in Square (managed by voice)
+
+- **Where it lives:** Square location **Fresh For Less Online** (`L1F1K6YZGDD8Y`, pickup address = the store) and category **Website Shop**. Website fields on each item (editable in the Square Dashboard too): Website link name (`shop_slug`), Show on website (`shop_live`), Website delivery (`shop_fulfillment`: Ship or pickup / Pickup only), Heat level (`shop_heat`), Featured on website (`shop_featured`), Website order (`shop_sort`). Ids are in `scripts/shop/config.json`.
+- **Toolkit:** `python3 scripts/shop/shop.py` (`list`, `show`, `add`, `set-price`, `stock`, `hide`, `show-on-site`, `photo`, `setup`, `adopt`). It only touches Website Shop items and stock at the online location. In Claude's cloud environment the Square token is added by the network proxy; never print, store or ask for it.
+- **Voice workflow:** when the owner says something like "add red chile powder, 8 oz, 9 dollars, 20 in stock", run the command **without** `--save` first, read the result back in one short line, then run it again with `--save`, unless it is clear and routine. Always ask before: a price going down, hiding a product, deleting anything, refunds. Photos must be real ones the owner sent.
+- **Square photo trap:** Square reuses one image object when the same file is uploaded to two items. Never delete an image object without checking no other item lists it in `image_ids`.
+- **Testing:** test with a hidden product named "ZZ Test ..." and delete it (and only its own images) afterwards; once a Square Sandbox token exists, test there instead (`SQUARE_ENV=sandbox`).
+
+---
+
 ## Repository & File Structure
 
 The site files below live inside `fresh_for_less_website_v11_complete/`; it is served as `/`, so paths like `/images/...` and `/shop/` are relative to that folder.
@@ -58,6 +68,7 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
 ├── styles/site.css           # Tailwind source (@tailwind directives)
 ├── scripts/build-css.sh      # Compiles styles/site.css -> assets/site.css
 ├── scripts/make-webp.py      # Makes images/webp/NAME-WIDTH.webp copies of each photo
+├── scripts/shop/             # Online store toolkit for Square (shop.py + config.json ids)
 └── fresh_for_less_website_v11_complete/   # The website itself (served as the site root)
     ├── index.html                # Home page
     ├── 404.html                  # "Page not found" page (absolute /links; served for any unknown path via not_found_handling)
@@ -88,6 +99,7 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
    - **SKU:** `MP073`
    - **Price:** `$10.00`
    - **Live Square Checkout URL:** `https://square.link/u/YV2Mk0fc` *(redirects back to `/shop/` after checkout)*
+   - **In Square:** item `O364WOYFJ5AOGDNC6TOQHXAK` in the Website Shop (link name `hatch-red-chile-pods`, 3 photos). The checkout link above was made in the Square Dashboard (the API can't edit it) and redirects to `moralesproduce.com/shop/`, which forwards to the store; the item stays sold at all locations until the new cart replaces that link.
    - **Structured data:** `/shop/index.html` carries a schema.org `Product` JSON-LD block (price, SKU, `InStock`). Keep it in step with the page when the price, stock or photos change.
    - **Product Gallery Images:**
      - Main pouch: `/images/hatch-red-chile-pods-14oz-bag.jpg`

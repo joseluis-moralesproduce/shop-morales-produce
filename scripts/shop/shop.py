@@ -1,0 +1,596 @@
+#!/usr/bin/env python3
+"""Fresh For Less online store tools: manage the website's products in Square.
+
+Run from the repo root, for example:
+    python3 scripts/shop/shop.py list
+    python3 scripts/shop/shop.py add "Red Chile Powder" --size "8 oz bag" --price 9 --stock 20 --heat Medium
+    python3 scripts/shop/shop.py add ... --save          # writes only with --save
+
+Every command that changes Square is a dry run unless --save is given: it prints exactly what
+would change first. The tools only ever touch items in the "Website Shop" category and stock at
+the "Fresh For Less Online" location. They never read or change the wholesale ERP's payment links
+or orders (see CLAUDE.md, "Retail vs. Wholesale").
+
+Environment:
+    SQUARE_ENV            production (default) or sandbox
+    SQUARE_ACCESS_TOKEN   defaults to "proxy-injected": in Claude's cloud environment the network
+                          proxy adds the real token, so it never appears in code or logs.
+"""
+import argparse
+import datetime
+import json
+import mimetypes
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+import uuid
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CONFIG_PATH = os.path.join(HERE, "config.json")
+ENV = os.environ.get("SQUARE_ENV", "production")
+BASE = {"production": "https://connect.squareup.com", "sandbox": "https://connect.squareupsandbox.com"}[ENV]
+TOKEN = os.environ.get("SQUARE_ACCESS_TOKEN", "proxy-injected")
+SQUARE_VERSION = "2025-01-23"
+
+LOCATION_NAME = "Fresh For Less Online"
+CATEGORY_NAME = "Website Shop"
+STORE = {
+    "business_name": "Fresh For Less",
+    "phone_number": "+1 505-717-5380",
+    "website_url": "https://freshforlessnm.com",
+    "timezone": "America/Denver",
+    "address": {
+        "address_line_1": "102-B Sheriff's Posse Rd",
+        "locality": "Bernalillo",
+        "administrative_district_level_1": "NM",
+        "postal_code": "87004",
+        "country": "US",
+    },
+}
+HOURS = [(d, "08:00:00", "17:30:00") for d in ("MON", "TUE", "WED", "THU", "FRI", "SAT")] + [("SUN", "08:00:00", "17:00:00")]
+
+# Website fields kept on each Square item (editable in the Square Dashboard too).
+FIELDS = {
+    "shop_slug": {"type": "STRING", "name": "Website link name", "description": "The product's web address on freshforlessnm.com/shop/, e.g. red-chile-powder."},
+    "shop_live": {"type": "BOOLEAN", "name": "Show on website", "description": "Off hides the product from the website without deleting it."},
+    "shop_fulfillment": {"type": "SELECTION", "name": "Website delivery", "description": "Whether the product can ship or is pickup only.", "options": ["Ship or pickup", "Pickup only"]},
+    "shop_heat": {"type": "SELECTION", "name": "Heat level", "description": "Chile heat shown on the website.", "options": ["Mild", "Medium", "Hot", "Extra hot"]},
+    "shop_featured": {"type": "BOOLEAN", "name": "Featured on website", "description": "Shown first on the Shop page."},
+    "shop_sort": {"type": "NUMBER", "name": "Website order", "description": "Lower numbers show first on the Shop page."},
+}
+
+
+class SquareError(Exception):
+    pass
+
+
+def api(method, path, body=None, raw=None, content_type="application/json"):
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+    req = urllib.request.Request(BASE + path, data=data, method=method, headers={
+        "Authorization": "Bearer " + TOKEN, "Square-Version": SQUARE_VERSION, "Content-Type": content_type, "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            errs = json.loads(e.read()).get("errors", [])
+            msg = "; ".join(f"{x.get('code')}: {x.get('detail', '')}" for x in errs)
+        except Exception:
+            msg = str(e)
+        raise SquareError(f"Square said {e.code} on {method} {path}: {msg}") from None
+
+
+def key():
+    return str(uuid.uuid4())
+
+
+def load_config():
+    if os.path.exists(CONFIG_PATH):
+        return json.load(open(CONFIG_PATH)).get(ENV, {})
+    return {}
+
+
+def save_config(cfg):
+    allcfg = json.load(open(CONFIG_PATH)) if os.path.exists(CONFIG_PATH) else {}
+    allcfg[ENV] = cfg
+    with open(CONFIG_PATH, "w") as f:
+        json.dump(allcfg, f, indent=2, sort_keys=True)
+        f.write("\n")
+
+
+def need_config():
+    cfg = load_config()
+    if not cfg.get("location_id") or not cfg.get("category_id") or not cfg.get("fields"):
+        sys.exit(f"Not set up for {ENV} yet. Run: python3 scripts/shop/shop.py setup --save")
+    return cfg
+
+
+def money(text):
+    m = re.fullmatch(r"\$?\s*(\d+)(?:\.(\d{1,2}))?", str(text).strip())
+    if not m:
+        raise SystemExit(f"Not a price: {text!r} (use 9, 9.50 or $9.50)")
+    return int(m.group(1)) * 100 + int((m.group(2) or "0").ljust(2, "0"))
+
+
+def dollars(cents):
+    return "-" if cents is None else f"${cents / 100:,.2f}"
+
+
+def slugify(name):
+    return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", name.lower().replace("ñ", "n"))).strip("-")
+
+
+# ---------- setup ----------
+
+def find_all(types):
+    out, cursor = [], None
+    while True:
+        d = api("GET", f"/v2/catalog/list?types={types}" + (f"&cursor={cursor}" if cursor else ""))
+        out += d.get("objects", [])
+        cursor = d.get("cursor")
+        if not cursor:
+            return out
+
+
+def cmd_setup(args):
+    cfg = load_config()
+    plan = []
+    locs = api("GET", "/v2/locations").get("locations", [])
+    loc = next((l for l in locs if l["name"] == LOCATION_NAME), None)
+    if loc:
+        print(f"OK   location '{LOCATION_NAME}' exists ({loc['id']}, {loc['status']})")
+    else:
+        plan.append(f"create Square location '{LOCATION_NAME}' (business name Fresh For Less, pickup at {STORE['address']['address_line_1']}, Bernalillo)")
+    cats = [o for o in find_all("CATEGORY") if o["category_data"].get("name") == CATEGORY_NAME]
+    if cats:
+        print(f"OK   category '{CATEGORY_NAME}' exists ({cats[0]['id']})")
+    else:
+        plan.append(f"create category '{CATEGORY_NAME}'")
+    defs = {o["custom_attribute_definition_data"].get("key"): o for o in find_all("CUSTOM_ATTRIBUTE_DEFINITION")}
+    missing = [k for k in FIELDS if k not in defs]
+    for k in FIELDS:
+        if k in defs:
+            print(f"OK   website field '{FIELDS[k]['name']}' exists")
+    for k in missing:
+        plan.append(f"create website field '{FIELDS[k]['name']}' ({k})")
+    if not plan:
+        cfg = remember(cfg, loc, cats[0], defs)
+        print(f"Everything is set up for {ENV}.")
+        return
+    print("\nWill " + "\n     ".join(plan) if len(plan) == 1 else "\nWill:\n  - " + "\n  - ".join(plan))
+    if not args.save:
+        print("\nDRY RUN: nothing saved. Add --save to do it.")
+        return
+    if not loc:
+        body = {"location": dict(STORE, name=LOCATION_NAME, type="PHYSICAL", mcc="5411",
+                                 description="Online orders from freshforlessnm.com: shipped, or picked up at the store.",
+                                 business_hours={"periods": [{"day_of_week": d, "start_local_time": a, "end_local_time": b} for d, a, b in HOURS]})}
+        loc = api("POST", "/v2/locations", body)["location"]
+        print(f"DONE created location '{LOCATION_NAME}' ({loc['id']})")
+    if not cats:
+        obj = api("POST", "/v2/catalog/object", {"idempotency_key": key(), "object": {
+            "type": "CATEGORY", "id": "#cat", "category_data": {"name": CATEGORY_NAME}}})["catalog_object"]
+        cats = [obj]
+        print(f"DONE created category '{CATEGORY_NAME}' ({obj['id']})")
+    for k in missing:
+        f = FIELDS[k]
+        data = {"type": f["type"], "name": f["name"], "description": f["description"], "key": k,
+                "allowed_object_types": ["ITEM"],
+                "seller_visibility": "SELLER_VISIBILITY_READ_WRITE_VALUES",
+                "app_visibility": "APP_VISIBILITY_READ_WRITE_VALUES"}
+        if f["type"] == "SELECTION":
+            data["selection_config"] = {"max_allowed_selections": 1,
+                                        "allowed_selections": [{"name": n} for n in f["options"]]}
+        if f["type"] == "NUMBER":
+            data["number_config"] = {"precision": 0}
+        obj = api("POST", "/v2/catalog/object", {"idempotency_key": key(), "object": {
+            "type": "CUSTOM_ATTRIBUTE_DEFINITION", "id": "#def", "custom_attribute_definition_data": data}})["catalog_object"]
+        defs[k] = obj
+        print(f"DONE created website field '{f['name']}'")
+    remember(cfg, loc, cats[0], defs)
+
+
+def remember(cfg, loc, cat, defs):
+    fields = {}
+    for k, o in defs.items():
+        if k not in FIELDS:
+            continue
+        d = o["custom_attribute_definition_data"]
+        entry = {"id": o["id"], "type": d["type"]}
+        if d["type"] == "SELECTION":
+            entry["options"] = {s["name"]: s["uid"] for s in d.get("selection_config", {}).get("allowed_selections", [])}
+        fields[k] = entry
+    cfg = {"location_id": loc["id"], "category_id": cat["id"], "fields": fields}
+    save_config(cfg)
+    print(f"Saved ids to scripts/shop/config.json ({ENV}).")
+    return cfg
+
+
+# ---------- reading ----------
+
+def shop_items(cfg):
+    """Only items in the Website Shop category: the tools never touch anything else."""
+    out, cursor = [], None
+    while True:
+        body = {"category_ids": [cfg["category_id"]], "limit": 100}
+        if cursor:
+            body["cursor"] = cursor
+        d = api("POST", "/v2/catalog/search-catalog-items", body)
+        out += d.get("items", [])
+        cursor = d.get("cursor")
+        if not cursor:
+            return out
+
+
+def attr(cfg, item, k):
+    want = cfg["fields"].get(k, {}).get("id")
+    for v in (item.get("custom_attribute_values") or {}).values():
+        if v.get("custom_attribute_definition_id") == want or v.get("key") == k:
+            if "selection_uid_values" in v:
+                rev = {u: n for n, u in cfg["fields"][k].get("options", {}).items()}
+                return ", ".join(rev.get(u, u) for u in v["selection_uid_values"])
+            if "number_value" in v:
+                return int(float(v["number_value"]))
+            for t in ("string_value", "boolean_value"):
+                if t in v:
+                    return v[t]
+    return None
+
+
+def counts(cfg, var_ids):
+    if not var_ids:
+        return {}
+    d = api("POST", "/v2/inventory/counts/batch-retrieve",
+            {"catalog_object_ids": var_ids, "location_ids": [cfg["location_id"]], "states": ["IN_STOCK"]})
+    return {c["catalog_object_id"]: c["quantity"] for c in d.get("counts", [])}
+
+
+def find_item(cfg, ref):
+    """Find a Website Shop item by SKU, website link name or (part of) its name."""
+    items = shop_items(cfg)
+    ref_l = ref.lower()
+    hits = []
+    for it in items:
+        skus = [(v["item_variation_data"].get("sku") or "").lower() for v in it["item_data"].get("variations", [])]
+        if ref_l in skus or (attr(cfg, it, "shop_slug") or "").lower() == ref_l:
+            return it
+        if ref_l in it["item_data"]["name"].lower():
+            hits.append(it)
+    if len(hits) == 1:
+        return hits[0]
+    if not hits:
+        sys.exit(f"No Website Shop product matches {ref!r}. Run 'list' to see them.")
+    sys.exit(f"{ref!r} could be: " + "; ".join(h["item_data"]["name"] for h in hits) + ". Use the SKU or link name.")
+
+
+def describe(cfg, it, stock=None):
+    d = it["item_data"]
+    lines = [f"{d['name']}" + ("" if attr(cfg, it, "shop_live") is not False else "   [hidden from website]")]
+    for v in d.get("variations", []):
+        vd = v["item_variation_data"]
+        q = (stock or {}).get(v["id"])
+        lines.append(f"   {vd.get('name') or '(one size)'}: {dollars((vd.get('price_money') or {}).get('amount'))}"
+                     f"  SKU {vd.get('sku') or '-'}  stock {q if q is not None else 'not counted'}")
+    extra = [f"{FIELDS[k]['name']}: {attr(cfg, it, k)}" for k in ("shop_slug", "shop_fulfillment", "shop_heat", "shop_featured", "shop_sort") if attr(cfg, it, k) not in (None, "")]
+    if extra:
+        lines.append("   " + " | ".join(extra))
+    lines.append(f"   photos: {len(d.get('image_ids') or [])}")
+    return "\n".join(lines)
+
+
+def cmd_list(args):
+    cfg = need_config()
+    items = shop_items(cfg)
+    if not items:
+        print("The Website Shop has no products yet.")
+        return
+    stock = counts(cfg, [v["id"] for it in items for v in it["item_data"].get("variations", [])])
+    print(f"{len(items)} product(s) in the Website Shop ({ENV}):\n")
+    for it in sorted(items, key=lambda i: (attr(cfg, i, "shop_sort") is None, float(attr(cfg, i, "shop_sort") or 0), i["item_data"]["name"])):
+        print(describe(cfg, it, stock) + "\n")
+
+
+def cmd_show(args):
+    cfg = need_config()
+    it = find_item(cfg, args.product)
+    stock = counts(cfg, [v["id"] for v in it["item_data"].get("variations", [])])
+    print(describe(cfg, it, stock))
+    if it["item_data"].get("description_plaintext"):
+        print("   description: " + it["item_data"]["description_plaintext"])
+
+
+# ---------- writing ----------
+
+def attr_values(cfg, a):
+    vals = {}
+    def put(k, value):
+        f = cfg["fields"][k]
+        if f["type"] == "SELECTION":
+            opts = f["options"]
+            match = next((n for n in opts if n.lower() == str(value).lower()), None)
+            if not match:
+                sys.exit(f"{FIELDS[k]['name']} must be one of: {', '.join(opts)}")
+            vals[k] = {"selection_uid_values": [opts[match]]}
+        elif f["type"] == "BOOLEAN":
+            vals[k] = {"boolean_value": bool(value)}
+        elif f["type"] == "NUMBER":
+            vals[k] = {"number_value": str(int(value))}
+        else:
+            vals[k] = {"string_value": str(value)}
+    if a.get("slug"):
+        put("shop_slug", a["slug"])
+    if a.get("live") is not None:
+        put("shop_live", a["live"])
+    if a.get("fulfillment"):
+        put("shop_fulfillment", {"ship": "Ship or pickup", "pickup": "Pickup only"}.get(a["fulfillment"], a["fulfillment"]))
+    if a.get("heat"):
+        put("shop_heat", a["heat"])
+    if a.get("featured") is not None:
+        put("shop_featured", a["featured"])
+    if a.get("sort") is not None:
+        put("shop_sort", a["sort"])
+    return vals
+
+
+def set_stock(cfg, var_id, qty):
+    api("POST", "/v2/inventory/changes/batch-create", {"idempotency_key": key(), "changes": [{
+        "type": "PHYSICAL_COUNT", "physical_count": {
+            "catalog_object_id": var_id, "state": "IN_STOCK", "location_id": cfg["location_id"],
+            "quantity": str(qty), "occurred_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")}}]})
+
+
+def upload_photo(item_id, path, primary, caption):
+    ctype = mimetypes.guess_type(path)[0] or "image/jpeg"
+    boundary = "----ffl" + uuid.uuid4().hex
+    req = {"idempotency_key": key(), "object_id": item_id, "is_primary": primary,
+           "image": {"type": "IMAGE", "id": "#img", "image_data": {"name": os.path.basename(path), "caption": caption}}}
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"request\"\r\nContent-Type: application/json\r\n\r\n"
+            + json.dumps(req) + f"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"image_file\"; filename=\"{os.path.basename(path)}\"\r\n"
+            f"Content-Type: {ctype}\r\n\r\n").encode() + open(path, "rb").read() + f"\r\n--{boundary}--\r\n".encode()
+    return api("POST", "/v2/catalog/images", raw=body, content_type=f"multipart/form-data; boundary={boundary}")["image"]
+
+
+def cmd_add(args):
+    cfg = need_config()
+    price = money(args.price)
+    slug = args.slug or slugify(args.name + (" " + args.size if args.size else ""))
+    for it in shop_items(cfg):
+        if it["item_data"]["name"].lower() == args.name.lower() or attr(cfg, it, "shop_slug") == slug:
+            sys.exit(f"Already in the Website Shop: {it['item_data']['name']}. Use set-price / stock instead.")
+    for p in args.photo or []:
+        if not os.path.exists(p):
+            sys.exit(f"Photo not found: {p}")
+    vals = attr_values(cfg, {"slug": slug, "live": not args.hidden, "fulfillment": args.fulfillment,
+                             "heat": args.heat, "featured": args.featured or None, "sort": args.sort})
+    print(f"Will add to the Website Shop ({ENV}):")
+    print(f"   {args.name}  ({args.size or 'one size'})  {dollars(price)}  SKU {args.sku or '-'}")
+    print(f"   web address: freshforlessnm.com/shop/{slug}/  | {'Pickup only' if args.fulfillment == 'pickup' else 'Ship or pickup'}"
+          + (f" | heat {args.heat}" if args.heat else "") + (" | hidden" if args.hidden else ""))
+    print(f"   stock at {LOCATION_NAME}: {args.stock if args.stock is not None else 'not counted yet'}  | photos: {len(args.photo or [])}")
+    if args.description:
+        print(f"   description: {args.description}")
+    if not args.save:
+        print("\nDRY RUN: nothing saved. Add --save to do it.")
+        return
+    loc = cfg["location_id"]
+    var = {"type": "ITEM_VARIATION", "id": "#var", "present_at_all_locations": False, "present_at_location_ids": [loc],
+           "item_variation_data": {"item_id": "#item", "name": args.size or "Regular", "pricing_type": "FIXED_PRICING",
+                                   "price_money": {"amount": price, "currency": "USD"}, "track_inventory": True,
+                                   "location_overrides": [{"location_id": loc, "track_inventory": True}]}}
+    if args.sku:
+        var["item_variation_data"]["sku"] = args.sku
+    item = {"type": "ITEM", "id": "#item", "present_at_all_locations": False, "present_at_location_ids": [loc],
+            "custom_attribute_values": vals,
+            "item_data": {"name": args.name, "product_type": "REGULAR", "categories": [{"id": cfg["category_id"]}],
+                          "reporting_category": {"id": cfg["category_id"]}, "variations": [var]}}
+    if args.description:
+        item["item_data"]["description"] = args.description
+    res = api("POST", "/v2/catalog/object", {"idempotency_key": key(), "object": item})
+    obj = res["catalog_object"]
+    var_id = obj["item_data"]["variations"][0]["id"]
+    print(f"DONE added {args.name} ({obj['id']})")
+    if args.stock is not None:
+        set_stock(cfg, var_id, args.stock)
+        print(f"DONE stock set to {args.stock}")
+    for i, p in enumerate(args.photo or []):
+        upload_photo(obj["id"], p, i == 0, args.name)
+        print(f"DONE photo {i + 1}: {os.path.basename(p)}")
+
+
+def cmd_adopt(args):
+    """Bring an existing Square item into the Website Shop (used once for the chile pods)."""
+    cfg = need_config()
+    obj = api("GET", f"/v2/catalog/object/{args.item_id}").get("object")
+    if not obj or obj["type"] != "ITEM":
+        sys.exit("That id is not a Square item.")
+    d = obj["item_data"]
+    cats = [c["id"] for c in d.get("categories") or []]
+    print(f"Will bring '{d['name']}' into the Website Shop ({ENV}):")
+    changes = []
+    if cfg["category_id"] not in cats:
+        changes.append(f"category: {CATEGORY_NAME}")
+    if args.name and args.name != d["name"]:
+        changes.append(f"name: {d['name']} -> {args.name}")
+    v = d["variations"][0]["item_variation_data"]
+    if args.size and args.size != v.get("name"):
+        changes.append(f"size: {v.get('name') or '(blank)'} -> {args.size}")
+    if args.sku and args.sku != v.get("sku"):
+        changes.append(f"SKU: {v.get('sku') or '-'} -> {args.sku}")
+    if args.description:
+        changes.append(f"description: {args.description}")
+    vals = attr_values(cfg, {"slug": args.slug, "live": True, "fulfillment": args.fulfillment, "heat": args.heat, "sort": args.sort})
+    changes += [f"{FIELDS[k]['name']}: set" for k in vals]
+    changes += [f"photo: {os.path.basename(p)}" for p in args.photo or []]
+    print("   " + "\n   ".join(changes))
+    print(f"   (stays sold at all locations until the new cart replaces the old Dashboard checkout link)")
+    if not args.save:
+        print("\nDRY RUN: nothing saved. Add --save to do it.")
+        return
+    if cfg["category_id"] not in cats:
+        d["categories"] = (d.get("categories") or []) + [{"id": cfg["category_id"]}]
+    d["reporting_category"] = {"id": cfg["category_id"]}
+    if args.name:
+        d["name"] = args.name
+    if args.description:
+        d["description"] = args.description
+        d.pop("description_html", None)
+        d.pop("description_plaintext", None)
+    if args.size:
+        v["name"] = args.size
+    if args.sku:
+        v["sku"] = args.sku
+    cav = obj.get("custom_attribute_values") or {}
+    cav.update(vals)
+    obj["custom_attribute_values"] = cav  # website fields live on the item object, not in item_data
+    res = api("POST", "/v2/catalog/object", {"idempotency_key": key(), "object": obj})
+    print(f"DONE updated {res['catalog_object']['item_data']['name']}")
+    for i, p in enumerate(args.photo or []):
+        upload_photo(obj["id"], p, i == 0 and not d.get("image_ids"), d["name"])
+        print(f"DONE photo {i + 1}: {os.path.basename(p)}")
+
+
+def cmd_set_price(args):
+    cfg = need_config()
+    it = find_item(cfg, args.product)
+    var = pick_variation(it, args.size)
+    vd = var["item_variation_data"]
+    old, new = (vd.get("price_money") or {}).get("amount"), money(args.price)
+    warn = "  (PRICE GOES DOWN: confirm with the owner first)" if old is not None and new < old else ""
+    print(f"Will change {it['item_data']['name']} {vd.get('name') or ''}: {dollars(old)} -> {dollars(new)}{warn}")
+    if not args.save:
+        print("\nDRY RUN: nothing saved. Add --save to do it.")
+        return
+    vd["price_money"] = {"amount": new, "currency": "USD"}
+    vd["pricing_type"] = "FIXED_PRICING"
+    api("POST", "/v2/catalog/object", {"idempotency_key": key(), "object": var})
+    print("DONE price changed")
+
+
+def pick_variation(it, size):
+    vs = it["item_data"].get("variations", [])
+    if len(vs) == 1 and not size:
+        return vs[0]
+    if size:
+        m = [v for v in vs if (v["item_variation_data"].get("name") or "").lower() == size.lower()]
+        if m:
+            return m[0]
+    sys.exit(f"{it['item_data']['name']} comes in: " + ", ".join(v['item_variation_data'].get('name') or '?' for v in vs) + ". Say which with --size.")
+
+
+def cmd_stock(args):
+    cfg = need_config()
+    it = find_item(cfg, args.product)
+    var = pick_variation(it, args.size)
+    cur = counts(cfg, [var["id"]]).get(var["id"])
+    cur_n = float(cur) if cur is not None else 0
+    new = args.qty if args.mode == "set" else cur_n + args.qty
+    if new < 0:
+        sys.exit(f"That would make stock {new:g}; there are {cur_n:g}.")
+    print(f"Will set {it['item_data']['name']} stock at {LOCATION_NAME}: {cur if cur is not None else 'not counted'} -> {new:g}")
+    if not args.save:
+        print("\nDRY RUN: nothing saved. Add --save to do it.")
+        return
+    set_stock(cfg, var["id"], f"{new:g}")
+    print("DONE stock updated")
+
+
+def cmd_visibility(args, live):
+    cfg = need_config()
+    it = find_item(cfg, args.product)
+    print(f"Will {'show' if live else 'hide'} {it['item_data']['name']} {'on' if live else 'from'} the website")
+    if not args.save:
+        print("\nDRY RUN: nothing saved. Add --save to do it.")
+        return
+    cav = it.get("custom_attribute_values") or {}
+    cav.update(attr_values(cfg, {"live": live}))
+    it["custom_attribute_values"] = cav
+    api("POST", "/v2/catalog/object", {"idempotency_key": key(), "object": it})
+    print("DONE")
+
+
+def cmd_photo(args):
+    cfg = need_config()
+    it = find_item(cfg, args.product)
+    for p in args.photo:
+        if not os.path.exists(p):
+            sys.exit(f"Photo not found: {p}")
+    print(f"Will add {len(args.photo)} photo(s) to {it['item_data']['name']}" + (" (first one becomes the main photo)" if args.primary else ""))
+    if not args.save:
+        print("\nDRY RUN: nothing saved. Add --save to do it.")
+        return
+    for i, p in enumerate(args.photo):
+        upload_photo(it["id"], p, args.primary and i == 0, it["item_data"]["name"])
+        print(f"DONE photo {i + 1}: {os.path.basename(p)}")
+
+
+def main():
+    p = argparse.ArgumentParser(description="Fresh For Less online store tools (Square).")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("setup", help="create the online location, Website Shop category and website fields")
+    s.add_argument("--save", action="store_true")
+    sub.add_parser("list", help="list Website Shop products with price and stock")
+    s = sub.add_parser("show", help="show one product")
+    s.add_argument("product")
+
+    s = sub.add_parser("add", help="add a product")
+    s.add_argument("name")
+    s.add_argument("--price", required=True)
+    s.add_argument("--size", help='e.g. "8 oz bag"')
+    s.add_argument("--sku")
+    s.add_argument("--stock", type=int)
+    s.add_argument("--heat", choices=None)
+    s.add_argument("--fulfillment", choices=["ship", "pickup"], default="ship")
+    s.add_argument("--description")
+    s.add_argument("--slug")
+    s.add_argument("--sort", type=int)
+    s.add_argument("--featured", action="store_true")
+    s.add_argument("--hidden", action="store_true", help="add it without showing it on the website yet")
+    s.add_argument("--photo", action="append", help="photo file; repeat for more (first is the main photo)")
+    s.add_argument("--save", action="store_true")
+
+    s = sub.add_parser("adopt", help="bring an existing Square item into the Website Shop")
+    s.add_argument("item_id")
+    for a in ("--name", "--size", "--sku", "--slug", "--heat", "--description"):
+        s.add_argument(a)
+    s.add_argument("--fulfillment", choices=["ship", "pickup"], default="ship")
+    s.add_argument("--sort", type=int)
+    s.add_argument("--photo", action="append")
+    s.add_argument("--save", action="store_true")
+
+    s = sub.add_parser("set-price", help="change a product's price")
+    s.add_argument("product")
+    s.add_argument("price")
+    s.add_argument("--size")
+    s.add_argument("--save", action="store_true")
+
+    s = sub.add_parser("stock", help="set or add stock at the online location")
+    s.add_argument("product")
+    s.add_argument("mode", choices=["set", "add"])
+    s.add_argument("qty", type=int)
+    s.add_argument("--size")
+    s.add_argument("--save", action="store_true")
+
+    for name in ("hide", "show-on-site"):
+        s = sub.add_parser(name, help=f"{'hide' if name == 'hide' else 'show'} a product on the website")
+        s.add_argument("product")
+        s.add_argument("--save", action="store_true")
+
+    s = sub.add_parser("photo", help="add photos to a product")
+    s.add_argument("product")
+    s.add_argument("photo", nargs="+")
+    s.add_argument("--primary", action="store_true")
+    s.add_argument("--save", action="store_true")
+
+    args = p.parse_args()
+    try:
+        {"setup": cmd_setup, "list": cmd_list, "show": cmd_show, "add": cmd_add, "adopt": cmd_adopt,
+         "set-price": cmd_set_price, "stock": cmd_stock, "photo": cmd_photo,
+         "hide": lambda a: cmd_visibility(a, False), "show-on-site": lambda a: cmd_visibility(a, True)}[args.cmd](args)
+    except SquareError as e:
+        sys.exit(str(e))
+
+
+if __name__ == "__main__":
+    main()
