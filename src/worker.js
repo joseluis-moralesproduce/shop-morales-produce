@@ -1,4 +1,4 @@
-// Cloudflare Worker for moralesproduce.com.
+// Cloudflare Worker for freshforlessnm.com (the Fresh For Less store).
 // Static pages are served from the assets directory; only /api/* runs this code
 // (see "run_worker_first" in wrangler.jsonc).
 //
@@ -78,10 +78,10 @@ async function handleInquiry(request, env) {
 
 async function sendEmail(env, data) {
   const lines = Object.entries(FIELDS).map(([key, spec]) => `${spec.label}: ${data[key] || "-"}`);
-  const text = `New wholesale inquiry from moralesproduce.com\n\n${lines.join("\n")}\n`;
+  const text = `New wholesale inquiry from freshforlessnm.com\n\n${lines.join("\n")}\n`;
   const html = `<h2>New wholesale inquiry</h2><table cellpadding="6">${Object.entries(FIELDS)
     .map(([key, spec]) => `<tr><td valign="top"><b>${spec.label}</b></td><td>${escapeHtml(data[key] || "-").replace(/\n/g, "<br>")}</td></tr>`)
-    .join("")}</table><p style="color:#777">Sent from the wholesale form on moralesproduce.com</p>`;
+    .join("")}</table><p style="color:#777">Sent from the wholesale form on freshforlessnm.com</p>`;
 
   const message = {
     From: env.INQUIRY_FROM,
