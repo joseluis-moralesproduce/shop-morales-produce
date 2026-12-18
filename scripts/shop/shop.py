@@ -665,6 +665,52 @@ def cmd_fulfill(args):
     print("DONE")
 
 
+# ---------- order alerts (Square webhook) ----------
+
+WEBHOOK_NAME = "Fresh For Less website orders"
+WEBHOOK_URL = {"production": "https://freshforlessnm.com/api/shop/square-webhook",
+               "sandbox": "https://shop-morales-produce.joseluis-973.workers.dev/api/shop/square-webhook"}[ENV]
+WEBHOOK_EVENTS = ["payment.created", "payment.updated"]
+
+
+def cmd_webhook(args):
+    """Square webhook subscription that tells the website when a payment completes (order alerts).
+    Only the subscription for the website's own URL is ever created or changed. The signature key is
+    never printed: copy it from the Square Developer Dashboard into Cloudflare."""
+    subs, cursor = [], None
+    while True:
+        d = api("GET", "/v2/webhooks/subscriptions?include_disabled=true" + (f"&cursor={cursor}" if cursor else ""))
+        subs += d.get("subscriptions", [])
+        cursor = d.get("cursor")
+        if not cursor:
+            break
+    mine = [s for s in subs if s.get("notification_url") == WEBHOOK_URL]
+    secret = "SQUARE_WEBHOOK_KEY_LIVE" if ENV == "production" else "SQUARE_WEBHOOK_KEY_SANDBOX"
+    steps = (f"Then in the Square Developer Dashboard open the app, Webhooks, Subscriptions, '{WEBHOOK_NAME}', "
+             f"copy its signature key, and in Cloudflare (Workers & Pages, shop-morales-produce, Settings, "
+             f"Variables and Secrets) add it as {secret}, type Secret.")
+    if mine:
+        s = mine[0]
+        print(f"OK   webhook '{s.get('name')}' ({s['id']}) -> {s['notification_url']}  "
+              f"events {', '.join(s.get('event_types', []))}  {'enabled' if s.get('enabled') else 'DISABLED'}")
+        if set(s.get("event_types", [])) != set(WEBHOOK_EVENTS) or not s.get("enabled"):
+            print("Will fix its events and turn it on.")
+            if args.save:
+                api("PUT", f"/v2/webhooks/subscriptions/{s['id']}", {"subscription": {
+                    "event_types": WEBHOOK_EVENTS, "enabled": True}})
+                print("DONE")
+        return
+    print(f"Will create webhook '{WEBHOOK_NAME}' -> {WEBHOOK_URL} for {', '.join(WEBHOOK_EVENTS)} ({ENV}).")
+    if not args.save:
+        print("\nDRY RUN: nothing saved. Add --save to do it.")
+        return
+    res = api("POST", "/v2/webhooks/subscriptions", {"idempotency_key": key(), "subscription": {
+        "name": WEBHOOK_NAME, "event_types": WEBHOOK_EVENTS, "notification_url": WEBHOOK_URL,
+        "api_version": SQUARE_VERSION}})
+    print(f"DONE created webhook {res['subscription']['id']} (signature key not shown).")
+    print(steps)
+
+
 # ---------- shipping ----------
 
 def cmd_shipping(args):
@@ -761,6 +807,9 @@ def main():
     s.add_argument("--carrier", default="USPS")
     s.add_argument("--save", action="store_true")
 
+    s = sub.add_parser("webhook", help="Square webhook for order alert emails")
+    s.add_argument("--save", action="store_true")
+
     s = sub.add_parser("shipping", help="show or set the flat shipping price per order")
     s.add_argument("--fee", help="flat price per order, e.g. 8.99")
     s.add_argument("--free-over", help="free shipping on orders of at least this much; 'none' to turn off")
@@ -769,7 +818,7 @@ def main():
     args = p.parse_args()
     try:
         {"setup": cmd_setup, "list": cmd_list, "show": cmd_show, "add": cmd_add, "adopt": cmd_adopt,
-         "set-price": cmd_set_price, "stock": cmd_stock, "photo": cmd_photo, "shipping": cmd_shipping, "orders": cmd_orders, "fulfill": cmd_fulfill,
+         "set-price": cmd_set_price, "stock": cmd_stock, "photo": cmd_photo, "shipping": cmd_shipping, "orders": cmd_orders, "fulfill": cmd_fulfill, "webhook": cmd_webhook,
          "hide": lambda a: cmd_visibility(a, False), "show-on-site": lambda a: cmd_visibility(a, True)}[args.cmd](args)
     except SquareError as e:
         sys.exit(str(e))

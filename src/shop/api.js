@@ -3,10 +3,12 @@
 //   GET  /api/shop/photo/<id>    a product photo (only photos of live Website Shop products)
 //   POST /api/shop/checkout      { items: [{ variation_id, quantity }], delivery: "pickup" | "ship" }
 //                                -> { url } of a Square checkout page for exactly those items
+//   POST /api/shop/square-webhook  Square's payment notifications -> order alert email (alerts.js)
 // Prices always come from Square: the page only sends which products and how many.
 
 import { storeFor, square, SquareError } from "./square.js";
 import { loadCatalog, publicCatalog } from "./catalog.js";
+import { handleSquareWebhook } from "./alerts.js";
 
 const MAX_LINES = 20;
 const MAX_QTY = 50;
@@ -24,6 +26,15 @@ export async function handleShop(request, env, ctx) {
   if (path.startsWith("/api/shop/photo/")) {
     if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed("GET");
     return photo(store, ctx, path.slice("/api/shop/photo/".length));
+  }
+  if (path === "/api/shop/square-webhook") {
+    if (request.method !== "POST") return methodNotAllowed("POST");
+    try {
+      return await handleSquareWebhook(request, env, ctx);
+    } catch (err) {
+      console.error("square webhook failed", err && err.message);
+      return new Response("Error; Square will retry.", { status: 500 });
+    }
   }
   if (path === "/api/shop/checkout") {
     if (request.method !== "POST") return methodNotAllowed("POST");
