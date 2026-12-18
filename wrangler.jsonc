@@ -20,7 +20,12 @@
     // The Postmark server token is a secret (POSTMARK_SERVER_TOKEN), set in the Cloudflare dashboard, never here.
     // INQUIRY_FROM's address must be a confirmed sender signature (or verified domain) in Postmark.
     "INQUIRY_TO": "joseluis@moralesproduce.com",
-    "INQUIRY_FROM": "Fresh For Less Website <joseluis@moralesproduce.com>"
+    "INQUIRY_FROM": "Fresh For Less Website <joseluis@moralesproduce.com>",
+    // Website order alerts (src/shop/alerts.js): Paloma runs the online store.
+    // Sent through the store's own Postmark server (secret POSTMARK_STORE_TOKEN), so ORDER_ALERT_FROM
+    // must be a confirmed sender signature or on a verified domain in that server.
+    "ORDER_ALERT_TO": "paloma@moralesproduce.com",
+    "ORDER_ALERT_FROM": "Fresh For Less Orders <orders@freshforlessnm.com>"
   },
   // The store's own database (order log for order alerts, src/shop/alerts.js). Tables: migrations/.
   "d1_databases": [

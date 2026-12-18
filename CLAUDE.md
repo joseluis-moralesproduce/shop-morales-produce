@@ -46,6 +46,7 @@ The online store (Fresh For Less, retail) and the wholesale business (Morales Pr
 
 ## Online Store in Square (managed by voice)
 
+- **Who runs it:** Paloma (paloma@moralesproduce.com) is responsible for the online store; website order alerts go to her.
 - **Where it lives:** Square location **Fresh For Less Online** (`L1F1K6YZGDD8Y`, pickup address = the store) and category **Website Shop**. Website fields on each item (editable in the Square Dashboard too): Website link name (`shop_slug`), Show on website (`shop_live`), Website delivery (`shop_fulfillment`: Ship or pickup / Pickup only), Heat level (`shop_heat`), Featured on website (`shop_featured`), Website order (`shop_sort`). Ids are in `scripts/shop/config.json`.
 - **Toolkit:** `python3 scripts/shop/shop.py` (`list`, `show`, `add`, `set-price`, `stock`, `hide`, `show-on-site`, `photo`, `shipping`, `orders`, `fulfill`, `webhook`, `setup`, `adopt`). It only touches Website Shop items and stock at the online location. In Claude's cloud environment the Square token is added by the network proxy; never print, store or ask for it.
 - **Voice workflow:** when the owner says something like "add red chile powder, 8 oz, 9 dollars, 20 in stock", run the command **without** `--save` first, read the result back in one short line, then run it again with `--save`, unless it is clear and routine. Always ask before: a price going down, hiding a product, deleting anything, refunds. Photos must be real ones the owner sent.
