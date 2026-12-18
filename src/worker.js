@@ -15,6 +15,7 @@
 // /shop/*      static pages as usual; /shop/<link name>/ for a Website Shop product is made from
 //              Square (src/shop/pages.js), and /sitemap.xml gets those product pages added.
 
+import { handleEmail } from "./email.js";
 import { handleShop } from "./shop/api.js";
 import { handleShopPath, handleSitemap } from "./shop/pages.js";
 
@@ -33,6 +34,10 @@ const BUSINESS_TYPES = ["Restaurant", "Market / grocery", "Paletería / café", 
 const MIN_FILL_MS = 3000; // humans take longer than this to fill the form
 
 export default {
+  // Store email (hello@freshforlessnm.com etc.), routed here by Cloudflare Email Routing.
+  async email(message, env) {
+    return handleEmail(message, env);
+  },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/shop/")) return handleShop(request, env, ctx);

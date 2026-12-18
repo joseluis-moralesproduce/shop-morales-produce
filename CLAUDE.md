@@ -40,6 +40,7 @@ The online store (Fresh For Less, retail) and the wholesale business (Morales Pr
 - **Square:** the Square account (merchant "Morales Produce Co.") is shared: the ERP creates payment links for its emailed invoices (order source "Morales Produce", redirect to `app.moralesproduce.com/paid`). Never list, edit, cancel or refund the ERP's payment links or orders. Website products, orders and stock are the only Square objects the store and its tools may change. The catalog was cleared of old Zoho Books test items on 2026-12-18; only website products belong in it.
 - **Voice/Claude tools:** the "Morales Produce" connector is the wholesale ERP. Store tools are separate and their names start with `shop_`, so a request like "add a product" never lands in the wrong system.
 - **Email:** store emails (orders) use their own sender and Postmark stream, separate from wholesale mail.
+- **Customer email:** mail to the store's addresses (e.g. `hello@freshforlessnm.com`) comes in through Cloudflare Email Routing on freshforlessnm.com (rule action "Send to a Worker": `shop-morales-produce`). The Worker's `email` handler (`src/email.js`) forwards each message to every inbox in `EMAIL_FORWARD_TO` (`wrangler.jsonc` vars: JL and Paloma); each inbox must be a verified destination address in Email Routing. Replies go out from the person's own inbox.
 - **For now** the `/wholesale/` info page and its inquiry form are still on the store site; they move to `moralesproduce.com` when the wholesale site is built.
 
 ---
@@ -71,6 +72,7 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
 ├── CLAUDE.md                 # This instructions file for Claude Code
 ├── wrangler.jsonc            # Cloudflare Worker config (assets directory + previews block)
 ├── src/worker.js             # Worker code for /api/* (wholesale inquiry form → email)
+├── src/email.js              # Forwards customer email (Email Routing) to JL and Paloma
 ├── src/shop/                 # Online store: API, catalog, checkout, product pages, order alerts (api.js, catalog.js, square.js, pages.js, alerts.js)
 ├── migrations/               # D1 tables for the store database freshforless-store (binding DB)
 ├── workers/moralesproduce-redirect/   # Redirects moralesproduce.com to freshforlessnm.com (deployed by hand)
