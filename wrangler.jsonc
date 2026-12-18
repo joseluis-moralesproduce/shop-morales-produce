@@ -25,7 +25,10 @@
     // Sent through the store's own Postmark server (secret POSTMARK_STORE_TOKEN), so ORDER_ALERT_FROM
     // must be a confirmed sender signature or on a verified domain in that server.
     "ORDER_ALERT_TO": "paloma@moralesproduce.com",
-    "ORDER_ALERT_FROM": "Fresh For Less Orders <orders@freshforlessnm.com>"
+    "ORDER_ALERT_FROM": "Fresh For Less Orders <orders@freshforlessnm.com>",
+    // Customer email to the store's addresses (Email Routing -> this Worker, src/email.js) is forwarded
+    // to every inbox here (comma-separated). Each must be a verified destination address in Email Routing.
+    "EMAIL_FORWARD_TO": "joseluis@moralesproduce.com,paloma@moralesproduce.com"
   },
   // The store's own database (order log for order alerts, src/shop/alerts.js). Tables: migrations/.
   "d1_databases": [
