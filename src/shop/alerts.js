@@ -1,0 +1,179 @@
+// Order alerts: Square calls POST /api/shop/square-webhook when a payment changes. When a website
+// order (online location, source "Fresh For Less website") is paid, the Worker records it in D1 once
+// and emails the family the order: what to pack, ship-to address or pickup name, and stock left.
+//
+// Needs (per Square account; the live store uses the _LIVE ones, every other host the _SANDBOX ones):
+//   SQUARE_WEBHOOK_KEY_LIVE / SQUARE_WEBHOOK_KEY_SANDBOX  (secrets) signature key of the Square
+//                                                         webhook subscription for this URL
+//   DB                     (D1 binding) table web_orders, see migrations/
+//   POSTMARK_STORE_TOKEN   (secret)   token of the store's own Postmark server, separate from the
+//                                    wholesale inquiry mail
+//   ORDER_ALERT_TO / ORDER_ALERT_FROM (vars) who gets the alert, and the store sender
+// Without the webhook key the endpoint answers 200 and does nothing (logged); without the email
+// settings orders are still recorded and the alert is skipped (logged). Square sends every payment of
+// the account here, the ERP's invoice payments too: those are dropped on their location id unread.
+
+import { storeFor, square } from "./square.js";
+
+const ORDER_SOURCE = "Fresh For Less website";
+const EVENTS = new Set(["payment.created", "payment.updated"]);
+
+export async function handleSquareWebhook(request, env, ctx) {
+  const store = storeFor(request, env);
+  const key = store.mode === "production" ? env.SQUARE_WEBHOOK_KEY_LIVE : env.SQUARE_WEBHOOK_KEY_SANDBOX;
+  if (!key || !env.DB || !store.token) {
+    // Answer 200 so Square doesn't keep retrying every payment (the ERP's too) before setup is done.
+    console.error("square webhook: order alerts not set up for", store.mode);
+    return text(200, "Order alerts are not set up.");
+  }
+
+  const body = await request.text();
+  const signature = request.headers.get("x-square-hmacsha256-signature") || "";
+  if (!(await validSignature(key, request.url, body, signature))) return text(401, "Bad signature.");
+
+  let event;
+  try {
+    event = JSON.parse(body);
+  } catch {
+    return text(400, "Bad JSON.");
+  }
+  if (!EVENTS.has(event.type)) return text(200, "Ignored.");
+  const payment = ((event.data || {}).object || {}).payment || {};
+  // Only completed payments at the online location; the ERP's invoice payments are at another location.
+  if (payment.status !== "COMPLETED" || !payment.order_id || payment.location_id !== store.ids.location_id) {
+    return text(200, "Ignored.");
+  }
+
+  const { order } = await square(store, "GET", `/v2/orders/${encodeURIComponent(payment.order_id)}`);
+  if (!order || order.location_id !== store.ids.location_id || (order.source || {}).name !== ORDER_SOURCE) {
+    return text(200, "Ignored.");
+  }
+
+  const f = fulfillment(order);
+  const delivery = f && f.type === "SHIPMENT" ? "ship" : "pickup";
+  const inserted = await env.DB.prepare(
+    "INSERT OR IGNORE INTO web_orders (order_id, mode, reference, total_cents, delivery, paid_at) VALUES (?, ?, ?, ?, ?, ?)",
+  )
+    .bind(order.id, store.mode, order.reference_id || null, (order.total_money || {}).amount ?? null, delivery, new Date().toISOString())
+    .run();
+  if (!env.POSTMARK_STORE_TOKEN || !env.ORDER_ALERT_TO || !env.ORDER_ALERT_FROM) {
+    console.log("order alert skipped (email not set up)", store.mode, order.reference_id, order.id, inserted.meta && inserted.meta.changes);
+    return text(200, "Recorded; email not set up.");
+  }
+
+  // Claim the alert so two webhook calls for the same order can't both email it.
+  const claim = await env.DB.prepare("UPDATE web_orders SET alert_sent_at = ? WHERE order_id = ? AND alert_sent_at IS NULL")
+    .bind(`sending ${new Date().toISOString()}`, order.id)
+    .run();
+  if (!claim.meta || claim.meta.changes === 0) return text(200, "Already sent.");
+
+  let stock = {};
+  try {
+    stock = await stockLeft(store, order);
+  } catch (err) {
+    console.error("stock lookup failed", err && err.message);
+  }
+  const sent = await sendAlert(env, store, order, stock);
+  if (!sent) {
+    await env.DB.prepare("UPDATE web_orders SET alert_sent_at = NULL WHERE order_id = ?").bind(order.id).run();
+    return text(502, "Email failed; Square will retry.");
+  }
+  await env.DB.prepare("UPDATE web_orders SET alert_sent_at = ? WHERE order_id = ?").bind(new Date().toISOString(), order.id).run();
+  return text(200, "Sent.");
+}
+
+// Square signs notification URL + raw body with the subscription's signature key (HMAC-SHA256, base64).
+export async function validSignature(key, url, body, signature) {
+  if (!signature) return false;
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(url + body)));
+  const expected = btoa(String.fromCharCode(...mac));
+  if (expected.length !== signature.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ signature.charCodeAt(i);
+  return diff === 0;
+}
+
+function fulfillment(order) {
+  return (order.fulfillments || []).find((f) => f.type === "SHIPMENT" || f.type === "PICKUP") || null;
+}
+
+async function stockLeft(store, order) {
+  const ids = [...new Set((order.line_items || []).map((li) => li.catalog_object_id).filter(Boolean))];
+  if (!ids.length) return {};
+  const d = await square(store, "POST", "/v2/inventory/counts/batch-retrieve", {
+    catalog_object_ids: ids,
+    location_ids: [store.ids.location_id],
+    states: ["IN_STOCK"],
+  });
+  const out = Object.fromEntries(ids.map((id) => [id, 0]));
+  for (const c of d.counts || []) out[c.catalog_object_id] = Math.max(0, Math.floor(Number(c.quantity) || 0));
+  return out;
+}
+
+export function alertMessage(store, order, stock) {
+  const money = (m) => `$${(((m || {}).amount || 0) / 100).toFixed(2)}`;
+  const f = fulfillment(order);
+  const ship = f && f.type === "SHIPMENT";
+  const det = (f && (ship ? f.shipment_details : f.pickup_details)) || {};
+  const r = det.recipient || {};
+  const a = r.address || {};
+  const ref = order.reference_id || order.id;
+  const test = store.mode === "production" ? "" : "[TEST] ";
+  const items = (order.line_items || []).map((li) => {
+    const left = li.catalog_object_id in stock ? `  (${stock[li.catalog_object_id]} left online)` : "";
+    return `${li.quantity} x ${li.name}${li.variation_name ? ` (${li.variation_name})` : ""}  ${money(li.total_money)}${left}`;
+  });
+  const fees = (order.service_charges || []).map((s) => `${s.name}  ${money(s.total_money || s.amount_money)}`);
+  const who = [r.display_name, r.phone_number, r.email_address].filter(Boolean).join(" | ");
+  const where = ship
+    ? ["SHIP TO:", r.display_name, a.address_line_1, a.address_line_2, `${a.locality || ""}, ${a.administrative_district_level_1 || ""} ${a.postal_code || ""}`.trim()].filter(Boolean)
+    : ["STORE PICKUP for:", who || "(no name given)"];
+  const lowStock = Object.values(stock).some((n) => n <= 3);
+  const lines = [
+    `New website order ${ref}: ${money(order.total_money)}, ${ship ? "SHIP" : "PICKUP"}`,
+    "",
+    ...items,
+    ...fees,
+    `Total paid: ${money(order.total_money)}`,
+    "",
+    ...where,
+    ...(ship && who ? ["", `Customer: ${who}`] : []),
+    "",
+    ship
+      ? 'Pack it, then buy the label in Pirate Ship. Tell Claude "make the Pirate Ship list", and when it ships "' + ref + ' shipped, tracking ...".'
+      : 'Set it aside at the counter. When they pick it up, tell Claude "' + ref + ' was picked up".',
+    ...(lowStock ? ["", "Heads up: stock is running low on this item."] : []),
+  ];
+  return {
+    subject: `${test}${ship ? "Ship" : "Pickup"} order ${ref}: ${money(order.total_money)} - ${(order.line_items || []).map((li) => `${li.quantity} x ${li.name}`).join(", ")}`.slice(0, 150),
+    text: lines.join("\n") + "\n",
+  };
+}
+
+async function sendAlert(env, store, order, stock) {
+  const { subject, text: body } = alertMessage(store, order, stock);
+  try {
+    const res = await fetch(env.POSTMARK_API_URL || "https://api.postmarkapp.com/email", {
+      method: "POST",
+      headers: { "X-Postmark-Server-Token": env.POSTMARK_STORE_TOKEN, Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        From: env.ORDER_ALERT_FROM,
+        To: env.ORDER_ALERT_TO.split(",").map((s) => s.trim()).filter(Boolean).join(", "),
+        Subject: subject,
+        TextBody: body,
+        MessageStream: env.ORDER_ALERT_STREAM || "outbound",
+        Tag: "store-order-alert",
+      }),
+    });
+    if (!res.ok) console.error("Postmark error", res.status, await res.text());
+    return res.ok;
+  } catch (err) {
+    console.error("Postmark request failed", err && err.message);
+    return false;
+  }
+}
+
+function text(status, body) {
+  return new Response(body, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+}

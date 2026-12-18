@@ -22,6 +22,15 @@
     "INQUIRY_TO": "joseluis@moralesproduce.com",
     "INQUIRY_FROM": "Fresh For Less Website <joseluis@moralesproduce.com>"
   },
+  // The store's own database (order log for order alerts, src/shop/alerts.js). Tables: migrations/.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "freshforless-store",
+      "database_id": "f430ba84-57fe-43de-9166-ddc36b87d831",
+      "migrations_dir": "migrations"
+    }
+  ],
   // Limits how often one visitor can start a checkout (src/shop/api.js).
   "ratelimits": [
     { "name": "CHECKOUT_LIMIT", "namespace_id": "1101", "simple": { "limit": 10, "period": 60 } }
