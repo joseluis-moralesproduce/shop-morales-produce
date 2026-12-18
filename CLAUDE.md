@@ -1,10 +1,10 @@
-# Project Overview: Fresh For Less (`moralesproduce.com`)
+# Project Overview: Fresh For Less (`freshforlessnm.com`)
 
 This repository contains the static multi-page website for **Fresh For Less** (DBA of **Morales Produce Co., LLC**), a family-run produce market and wholesale distributor in **Bernalillo, NM**.
 
 - **GitHub Repository:** `shop-morales-produce`
 - **Hosting & Deployment:** Cloudflare **Workers** with static assets (Workers Builds, Worker name `shop-morales-produce`). Pushes to `main` run `npx wrangler deploy` and go live; other branches get preview builds (`npx wrangler preview`) linked on their pull requests. Zero build step: `wrangler.jsonc` at the repo root serves the static HTML/JS/assets in `fresh_for_less_website_v11_complete/`. Keep its `"previews": {}` block, or preview builds fail.
-- **Domains:** `moralesproduce.com` and `www.moralesproduce.com` are Custom Domains on the `shop-morales-produce` Worker (moved there on 2026-12-15), so merging to `main` updates the public site. The old hand-uploaded "coming soon" Worker `polished-block-c18a` is kept, unattached, as a rollback. Cloudflare's zone features add a Web Analytics beacon to pages and prepend managed AI-crawler rules to `robots.txt`; that is expected.
+- **Domains:** the store lives at `freshforlessnm.com` (and `www.freshforlessnm.com`), Custom Domains on the `shop-morales-produce` Worker since 2026-12-18, so merging to `main` updates the public store. `moralesproduce.com` and `www.moralesproduce.com` belong to the wholesale side (Morales Produce Co.): until the wholesale site is built they are attached to the small `moralesproduce-redirect` Worker (`workers/moralesproduce-redirect/`, deployed by hand, not by Workers Builds), which 301s every path to the same path on `freshforlessnm.com`. The ERP app is at `app.moralesproduce.com` (not in this repo). The old hand-uploaded "coming soon" Worker `polished-block-c18a` is kept, unattached, as a rollback. Cloudflare's zone features add a Web Analytics beacon to pages and prepend managed AI-crawler rules to `robots.txt`; that is expected.
 - **Business Goal:** High-performance, $0-overhead static site using Tailwind CSS (compiled to one static file) and inline SVG icons, with direct Square payment links for shipped goods and local store info/directions for in-store items. No third-party scripts load at runtime.
 - **Styles:** Tailwind v3 classes in the HTML are compiled into `fresh_for_less_website_v11_complete/assets/site.css`. **After adding or changing Tailwind classes in any HTML file, run `scripts/build-css.sh` and commit the updated `site.css`**, or the new classes will have no styling. Cloudflare does not rebuild it.
 - **Worker code (`src/worker.js`):** only `/api/*` runs code (`run_worker_first` in `wrangler.jsonc`); every other path is served straight from the assets. `POST /api/wholesale-inquiry` takes the form on `/wholesale/#inquiry`, checks it (hidden `website` spam field, `started_at` time check, field limits) and emails it through Postmark. It needs the Worker secret `POSTMARK_SERVER_TOKEN` (set in the Cloudflare dashboard, never in the repo) and `INQUIRY_TO` / `INQUIRY_FROM` in `wrangler.jsonc` `vars` (the From address must be a confirmed Postmark sender signature or on a verified domain); without them the form tells visitors to call. Test locally with `npx wrangler dev` (pass `--var POSTMARK_API_URL:<stand-in server>` so no real email is sent).
@@ -32,6 +32,18 @@ This repository contains the static multi-page website for **Fresh For Less** (D
 
 ---
 
+## Retail vs. Wholesale: Keep Them Separate
+
+The online store (Fresh For Less, retail) and the wholesale business (Morales Produce Co. and its ERP at `app.moralesproduce.com`) must stay fully separate.
+
+- **Domains:** retail is `freshforlessnm.com`; wholesale is `moralesproduce.com`. Never put store pages, carts or customer logins on the wholesale domain, and never put wholesale prices or accounts in the store. Store cookies stay host-only (no `Domain=` attribute) so they never reach `*.moralesproduce.com`.
+- **Square:** the Square account (merchant "Morales Produce Co.") is shared: the ERP creates payment links for its emailed invoices (order source "Morales Produce", redirect to `app.moralesproduce.com/paid`). Never list, edit, cancel or refund the ERP's payment links or orders. Website products, orders and stock are the only Square objects the store and its tools may change. The catalog was cleared of old Zoho Books test items on 2026-12-18; only website products belong in it.
+- **Voice/Claude tools:** the "Morales Produce" connector is the wholesale ERP. Store tools are separate and their names start with `shop_`, so a request like "add a product" never lands in the wrong system.
+- **Email:** store emails (orders) use their own sender and Postmark stream, separate from wholesale mail.
+- **For now** the `/wholesale/` info page and its inquiry form are still on the store site; they move to `moralesproduce.com` when the wholesale site is built.
+
+---
+
 ## Repository & File Structure
 
 The site files below live inside `fresh_for_less_website_v11_complete/`; it is served as `/`, so paths like `/images/...` and `/shop/` are relative to that folder.
@@ -41,6 +53,7 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
 ├── CLAUDE.md                 # This instructions file for Claude Code
 ├── wrangler.jsonc            # Cloudflare Worker config (assets directory + previews block)
 ├── src/worker.js             # Worker code for /api/* (wholesale inquiry form → email)
+├── workers/moralesproduce-redirect/   # Redirects moralesproduce.com to freshforlessnm.com (deployed by hand)
 ├── tailwind.config.js        # Tailwind content paths (build input)
 ├── styles/site.css           # Tailwind source (@tailwind directives)
 ├── scripts/build-css.sh      # Compiles styles/site.css -> assets/site.css
@@ -52,7 +65,7 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
     ├── robots.txt                # Search engine crawl rules
     ├── assets/site.css           # Compiled Tailwind stylesheet (generated; do not hand-edit)
     ├── favicon.svg, favicon.ico, apple-touch-icon.png   # Browser and home-screen icons
-    ├── sitemap.xml               # XML sitemap for moralesproduce.com
+    ├── sitemap.xml               # XML sitemap for freshforlessnm.com
     ├── about/index.html          # Our Family story & team profiles ("Meet the Family" cards link to /family/)
     ├── family/<slug>/index.html  # One page per family member: jose-luis-sr, jl, lu, cris, tio-jorge
     ├── chile/index.html          # Red & Green Chile page (roasting, ristras, sacks)
