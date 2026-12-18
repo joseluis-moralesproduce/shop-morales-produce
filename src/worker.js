@@ -10,6 +10,10 @@
 //     INQUIRY_FROM           (variable) sender; its address must be a confirmed Postmark
 //                                       sender signature or on a verified domain
 //   Without them the form answers "not available, please call" instead of dropping the inquiry.
+//
+// /api/shop/*  the online store: products, photos and Square checkout (see src/shop/api.js).
+
+import { handleShop } from "./shop/api.js";
 
 const FIELDS = {
   business: { label: "Business name", ask: "business name", max: 120, required: true },
@@ -26,8 +30,9 @@ const BUSINESS_TYPES = ["Restaurant", "Market / grocery", "Paletería / café", 
 const MIN_FILL_MS = 3000; // humans take longer than this to fill the form
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/shop/")) return handleShop(request, env, ctx);
     if (url.pathname === "/api/wholesale-inquiry") {
       if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405, headers: { Allow: "POST" } });
       return handleInquiry(request, env);

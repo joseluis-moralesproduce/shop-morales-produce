@@ -29,6 +29,7 @@ import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
+SHIPPING_PATH = os.path.join(HERE, "shipping.json")
 ENV = os.environ.get("SQUARE_ENV", "production")
 BASE = {"production": "https://connect.squareup.com", "sandbox": "https://connect.squareupsandbox.com"}[ENV]
 TOKEN = os.environ.get("SQUARE_ACCESS_TOKEN", "proxy-injected")
@@ -525,6 +526,33 @@ def cmd_photo(args):
         print(f"DONE photo {i + 1}: {os.path.basename(p)}")
 
 
+# ---------- shipping ----------
+
+def cmd_shipping(args):
+    """Flat shipping price per order (and free shipping over a total). Lives in scripts/shop/shipping.json:
+    the website reads it, so a change goes live when it is committed and merged to main."""
+    allcfg = json.load(open(SHIPPING_PATH))
+    cur = allcfg.setdefault(ENV, {})
+    fee, free = cur.get("flat_fee_cents"), cur.get("free_over_cents")
+    print(f"Shipping now ({ENV}): " + ("not set, so the website cart is off" if fee is None else
+          f"{dollars(fee)} per order" + (f", free over {dollars(free)}" if free else ", no free-shipping total")))
+    if args.fee is None and args.free_over is None:
+        return
+    new_fee = fee if args.fee is None else money(args.fee)
+    new_free = free if args.free_over is None else (None if str(args.free_over).lower() in ("none", "off", "0") else money(args.free_over))
+    print(f"Will change to: {dollars(new_fee)} per order" + (f", free over {dollars(new_free)}" if new_free else ", no free-shipping total"))
+    if fee is not None and new_fee < fee:
+        print("NOTE the shipping price goes down: ask the owner before saving.")
+    if not args.save:
+        print("(dry run: add --save to write scripts/shop/shipping.json)")
+        return
+    cur["flat_fee_cents"], cur["free_over_cents"] = new_fee, new_free
+    with open(SHIPPING_PATH, "w") as f:
+        json.dump(allcfg, f, indent=2)
+        f.write("\n")
+    print("DONE saved scripts/shop/shipping.json. It goes live on the website once committed and merged to main.")
+
+
 def main():
     p = argparse.ArgumentParser(description="Fresh For Less online store tools (Square).")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -583,10 +611,15 @@ def main():
     s.add_argument("--primary", action="store_true")
     s.add_argument("--save", action="store_true")
 
+    s = sub.add_parser("shipping", help="show or set the flat shipping price per order")
+    s.add_argument("--fee", help="flat price per order, e.g. 8.99")
+    s.add_argument("--free-over", help="free shipping on orders of at least this much; 'none' to turn off")
+    s.add_argument("--save", action="store_true")
+
     args = p.parse_args()
     try:
         {"setup": cmd_setup, "list": cmd_list, "show": cmd_show, "add": cmd_add, "adopt": cmd_adopt,
-         "set-price": cmd_set_price, "stock": cmd_stock, "photo": cmd_photo,
+         "set-price": cmd_set_price, "stock": cmd_stock, "photo": cmd_photo, "shipping": cmd_shipping,
          "hide": lambda a: cmd_visibility(a, False), "show-on-site": lambda a: cmd_visibility(a, True)}[args.cmd](args)
     except SquareError as e:
         sys.exit(str(e))

@@ -7,7 +7,7 @@ This repository contains the static multi-page website for **Fresh For Less** (D
 - **Domains:** the store lives at `freshforlessnm.com` (and `www.freshforlessnm.com`), Custom Domains on the `shop-morales-produce` Worker since 2026-12-18, so merging to `main` updates the public store. `moralesproduce.com` and `www.moralesproduce.com` belong to the wholesale side (Morales Produce Co.): until the wholesale site is built they are attached to the small `moralesproduce-redirect` Worker (`workers/moralesproduce-redirect/`, deployed by hand, not by Workers Builds), which 301s every path to the same path on `freshforlessnm.com`. The ERP app is at `app.moralesproduce.com` (not in this repo). The old hand-uploaded "coming soon" Worker `polished-block-c18a` is kept, unattached, as a rollback. Cloudflare's zone features add a Web Analytics beacon to pages and prepend managed AI-crawler rules to `robots.txt`; that is expected.
 - **Business Goal:** High-performance, $0-overhead static site using Tailwind CSS (compiled to one static file) and inline SVG icons, with direct Square payment links for shipped goods and local store info/directions for in-store items. No third-party scripts load at runtime.
 - **Styles:** Tailwind v3 classes in the HTML are compiled into `fresh_for_less_website_v11_complete/assets/site.css`. **After adding or changing Tailwind classes in any HTML file, run `scripts/build-css.sh` and commit the updated `site.css`**, or the new classes will have no styling. Cloudflare does not rebuild it.
-- **Worker code (`src/worker.js`):** only `/api/*` runs code (`run_worker_first` in `wrangler.jsonc`); every other path is served straight from the assets. `POST /api/wholesale-inquiry` takes the form on `/wholesale/#inquiry`, checks it (hidden `website` spam field, `started_at` time check, field limits) and emails it through Postmark. It needs the Worker secret `POSTMARK_SERVER_TOKEN` (set in the Cloudflare dashboard, never in the repo) and `INQUIRY_TO` / `INQUIRY_FROM` in `wrangler.jsonc` `vars` (the From address must be a confirmed Postmark sender signature or on a verified domain); without them the form tells visitors to call. Test locally with `npx wrangler dev` (pass `--var POSTMARK_API_URL:<stand-in server>` so no real email is sent).
+- **Worker code (`src/worker.js`):** only `/api/*` runs code (`run_worker_first` in `wrangler.jsonc`); every other path is served straight from the assets. `POST /api/wholesale-inquiry` takes the form on `/wholesale/#inquiry`, checks it (hidden `website` spam field, `started_at` time check, field limits) and emails it through Postmark. It needs the Worker secret `POSTMARK_SERVER_TOKEN` (set in the Cloudflare dashboard, never in the repo) and `INQUIRY_TO` / `INQUIRY_FROM` in `wrangler.jsonc` `vars` (the From address must be a confirmed Postmark sender signature or on a verified domain); without them the form tells visitors to call. Test locally with `npx wrangler dev` (pass `--var POSTMARK_API_URL:<stand-in server>` so no real email is sent). `/api/shop/*` is the online store (`src/shop/`, see "Online Store in Square").
 - **Photos (WebP copies):** each `<img src="/images/NAME.jpg">` (except the shop's `#main-product-img`, whose `src` the thumbnail buttons swap) is wrapped as `<picture class="contents"><source type="image/webp" srcset="/images/webp/NAME-400.webp 400w, ..." sizes="..."><img ...></picture>`. The JPEG stays as the fallback, so keep both. After adding or replacing a photo, run `python3 scripts/make-webp.py` (add `--force` when replacing one) and copy the pattern from an image in a similar spot; `sizes` is the photo's displayed width at each breakpoint, and for `object-cover` photos the cropped width, which can be wider than the box.
 - **Logo:** a red chile with a green stem in a green ring, an inline `<svg viewBox="0 0 48 48">` at the start of every page's header link; `favicon.svg` is the same drawing, and `favicon.ico` / `apple-touch-icon.png` are rendered from it. Change all of them together.
 - **Family pages (`/family/<slug>/`):** Write about the family in a warm, plain, homestyle voice ("our dad", "you'll find him at the counter"), never salesy or boastful. One page per person in the Family Team below, linked from the About page's "Meet the Family" cards and from each other ("Meet the Rest of the Family"). They share the About page's header, nav and footer with `../../` links. When a person's role or photo changes, update their page and their About card together; a new member needs a page, an About card link, a link on every other family page and a sitemap entry. Only label a photo as one person when they are alone in it.
@@ -47,10 +47,14 @@ The online store (Fresh For Less, retail) and the wholesale business (Morales Pr
 ## Online Store in Square (managed by voice)
 
 - **Where it lives:** Square location **Fresh For Less Online** (`L1F1K6YZGDD8Y`, pickup address = the store) and category **Website Shop**. Website fields on each item (editable in the Square Dashboard too): Website link name (`shop_slug`), Show on website (`shop_live`), Website delivery (`shop_fulfillment`: Ship or pickup / Pickup only), Heat level (`shop_heat`), Featured on website (`shop_featured`), Website order (`shop_sort`). Ids are in `scripts/shop/config.json`.
-- **Toolkit:** `python3 scripts/shop/shop.py` (`list`, `show`, `add`, `set-price`, `stock`, `hide`, `show-on-site`, `photo`, `setup`, `adopt`). It only touches Website Shop items and stock at the online location. In Claude's cloud environment the Square token is added by the network proxy; never print, store or ask for it.
+- **Toolkit:** `python3 scripts/shop/shop.py` (`list`, `show`, `add`, `set-price`, `stock`, `hide`, `show-on-site`, `photo`, `shipping`, `setup`, `adopt`). It only touches Website Shop items and stock at the online location. In Claude's cloud environment the Square token is added by the network proxy; never print, store or ask for it.
 - **Voice workflow:** when the owner says something like "add red chile powder, 8 oz, 9 dollars, 20 in stock", run the command **without** `--save` first, read the result back in one short line, then run it again with `--save`, unless it is clear and routine. Always ask before: a price going down, hiding a product, deleting anything, refunds. Photos must be real ones the owner sent.
 - **Square photo trap:** Square reuses one image object when the same file is uploaded to two items. Never delete an image object without checking no other item lists it in `image_ids`.
-- **Testing:** test with a hidden product named "ZZ Test ..." and delete it (and only its own images) afterwards; once a Square Sandbox token exists, test there instead (`SQUARE_ENV=sandbox`).
+- **Testing:** test in the Square Sandbox (`SQUARE_ENV=sandbox`, ids in `config.json` under `sandbox`); a test product is named "ZZ Test ..." and deleted (with only its own images) afterwards.
+- **Cart & checkout (website):** `/assets/shop.js` on `/shop/` loads `GET /api/shop/products` (live products, prices, stock at the online location, cached 60 s) and turns the page's Buy link into an Add to Cart button; Website Shop products not hand-built on the page appear under "More From Our Shop". The cart (browser `localStorage`) posts `POST /api/shop/checkout` with only variation ids and quantities; the Worker checks stock and pickup-only items, then makes a Square payment link at the online location (order source "Fresh For Less website", reference `WEB-xxxxxxxx`, a PICKUP fulfillment, or Square's shipping address plus the flat shipping fee), which returns to `/shop/thanks/`. Never send prices to Square: it would accept them. Photos are served through `/api/shop/photo/<id>` (only photos of live Website Shop products).
+- **Live vs. test:** `freshforlessnm.com` and `www` use the production Square account (Worker secret `SQUARE_TOKEN_LIVE`); every other host (preview builds, `workers.dev`, local) uses the Sandbox (`SQUARE_TOKEN_SANDBOX`). Both secrets are set in the Cloudflare dashboard, never in the repo. Until the secret exists and a shipping price is set, the API answers `ready: false` and the page keeps its plain Buy link.
+- **Shipping:** one flat USPS price per order, optionally free over a total, in `scripts/shop/shipping.json` (per Square account); `shop.py shipping --fee 8.99 --free-over 50 --save` changes it and it goes live when merged to `main`. Labels are bought by hand in Pirate Ship (it has no public API). Ask before a shipping price goes down.
+- **Local test of the shop API:** `wrangler dev` can't reach Square from Claude's cloud environment (workerd ignores the proxy), so bundle `src/shop/api.js` with esbuild and run it under Node with `NODE_USE_ENV_PROXY=1` (a stand-in for `caches.default` is needed).
 
 ---
 
@@ -63,25 +67,28 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
 ├── CLAUDE.md                 # This instructions file for Claude Code
 ├── wrangler.jsonc            # Cloudflare Worker config (assets directory + previews block)
 ├── src/worker.js             # Worker code for /api/* (wholesale inquiry form → email)
+├── src/shop/                 # Online store API: Square catalog, photos, checkout (api.js, catalog.js, square.js)
 ├── workers/moralesproduce-redirect/   # Redirects moralesproduce.com to freshforlessnm.com (deployed by hand)
 ├── tailwind.config.js        # Tailwind content paths (build input)
 ├── styles/site.css           # Tailwind source (@tailwind directives)
 ├── scripts/build-css.sh      # Compiles styles/site.css -> assets/site.css
 ├── scripts/make-webp.py      # Makes images/webp/NAME-WIDTH.webp copies of each photo
-├── scripts/shop/             # Online store toolkit for Square (shop.py + config.json ids)
+├── scripts/shop/             # Online store toolkit for Square (shop.py, config.json ids, shipping.json prices)
 └── fresh_for_less_website_v11_complete/   # The website itself (served as the site root)
     ├── index.html                # Home page
     ├── 404.html                  # "Page not found" page (absolute /links; served for any unknown path via not_found_handling)
     ├── _headers                  # Security response headers for every file (read by Cloudflare, not served)
     ├── robots.txt                # Search engine crawl rules
     ├── assets/site.css           # Compiled Tailwind stylesheet (generated; do not hand-edit)
+    ├── assets/shop.js            # Online cart for /shop/ (talks to /api/shop/*)
     ├── favicon.svg, favicon.ico, apple-touch-icon.png   # Browser and home-screen icons
     ├── sitemap.xml               # XML sitemap for freshforlessnm.com
     ├── about/index.html          # Our Family story & team profiles ("Meet the Family" cards link to /family/)
     ├── family/<slug>/index.html  # One page per family member: jose-luis-sr, jl, lu, cris, tio-jorge
     ├── chile/index.html          # Red & Green Chile page (roasting, ristras, sacks)
     ├── produce/index.html        # Everyday produce, spices, Tonalá ceramics, La Michoacana, Tío Jorge's beef jerky
-    ├── shop/index.html           # Online shop (Square checkout links + bulk sack info)
+    ├── shop/index.html           # Online shop (cart + Square checkout, bulk sack info)
+    ├── shop/thanks/index.html    # Where Square checkout returns (noindex; clears the cart)
     ├── visit/index.html          # Store directions, hours, map links
     ├── wholesale/index.html      # Commercial & wholesale account info
     ├── privacy/index.html        # Privacy Policy
@@ -106,7 +113,7 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
      - Close-up pods: `/images/hatch-red-chile-pods-closeup.jpg`
      - Single pod detail: `/images/hatch-red-chile-pod-single.jpg`
 3. **Shipping & Pickup Strategy:**
-   - Lightweight shipped items (chile pods, ground red chile powder, house-packed spices) use **USPS Flat Rate Shipping** (fulfilled via Pirate Ship) or **Free Local Store Pickup** at 102-B Sheriff's Posse Rd.
+   - Lightweight shipped items (chile pods, ground red chile powder, house-packed spices) use **USPS shipping at one flat price per order** (labels bought in Pirate Ship) or **Free Local Store Pickup** at 102-B Sheriff's Posse Rd.
    - Heavy/bulky/fragile items (10 lb+ burlap red chile sacks at $20 regular / $25 Oct Balloon Fiesta season, Tonalá clay planters, sunflower tables) are **in-store / local pickup only**.
    - **Tío Jorge's beef jerky** is sold in the store only, never online: no Shop listing or Square link.
 
