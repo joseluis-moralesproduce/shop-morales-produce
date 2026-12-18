@@ -9,8 +9,9 @@
   "assets": {
     "directory": "fresh_for_less_website_v11_complete",
     "binding": "ASSETS",
-    // Only /api/* reaches the Worker code; every other path is served straight from the assets.
-    "run_worker_first": ["/api/*"],
+    // Only these paths reach the Worker code; every other path is served straight from the assets.
+    // /shop/* and /sitemap.xml are passed through to the assets except for product pages (src/shop/pages.js).
+    "run_worker_first": ["/api/*", "/shop/*", "/sitemap.xml"],
     // Unknown paths get 404.html (with the site's header and links) instead of a blank page.
     "not_found_handling": "404-page"
   },

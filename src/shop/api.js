@@ -32,7 +32,7 @@ export async function handleShop(request, env, ctx) {
   return json(404, { error: "Not found" });
 }
 
-function shopReady(store) {
+export function shopReady(store) {
   return Boolean(store.token && store.ids.location_id && store.ids.category_id && store.shipping.available);
 }
 

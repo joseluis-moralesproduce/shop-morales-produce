@@ -32,6 +32,13 @@
     if (s) { s.textContent = ""; setTimeout(function () { s.textContent = text; }, 50); }
   }
 
+  // Product photo galleries: a thumbnail button shows its photo in the big frame.
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest && e.target.closest("[data-thumb]");
+    var main = t && $("[data-gallery-main]");
+    if (main) main.src = t.getAttribute("data-thumb");
+  });
+
   fetch("/api/shop/products", { headers: { Accept: "application/json" } })
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (data) { if (data && data.ready) start(data); })
@@ -76,22 +83,36 @@
 
   // The hand-built product block at the top of the page: live price, stock and an Add to Cart button.
   function upgradeStatic(el, p) {
-    var v = p.variations[0];
+    var select = $("[data-product-variation]", el);
+    var current = function () {
+      return (select && p.variations.find(function (v) { return v.id === select.value; })) || p.variations[0];
+    };
     var price = $("[data-price]", el);
-    if (price) price.textContent = money(v.price_cents);
     var badge = $("[data-stock-badge]", el);
-    if (badge) badge.innerHTML = v.stock > 0 ? (p.fulfillment === "ship" ? "In Stock &bull; Ready to Ship" : "In Stock &bull; Store Pickup") : "Sold Out";
     var link = $("[data-buy]", el);
-    if (!link) return;
-    var btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = link.className + " disabled:bg-stone-400";
-    btn.setAttribute("data-add", "");
-    var icon = link.querySelector("svg");
-    if (icon) btn.appendChild(icon.cloneNode(true));
-    btn.appendChild(document.createTextNode(" Add to Cart (" + money(v.price_cents) + ")"));
-    wireAdd(btn, p, function () { return v; });
-    link.replaceWith(btn);
+    var btn = null;
+    if (link) {
+      btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = link.className + " disabled:bg-stone-400";
+      btn.setAttribute("data-add", "");
+      var icon = link.querySelector("svg");
+      if (icon) btn.appendChild(icon.cloneNode(true));
+      btn.appendChild(document.createTextNode(""));
+      wireAdd(btn, p, current);
+      link.replaceWith(btn);
+    }
+    var refresh = function () {
+      var v = current();
+      if (price) price.textContent = money(v.price_cents);
+      if (badge) badge.innerHTML = v.stock > 0 ? (p.fulfillment === "ship" ? "In Stock &bull; Ready to Ship" : "In Stock &bull; Store Pickup") : "Sold Out";
+      if (btn) {
+        btn.disabled = v.stock < 1;
+        btn.lastChild.textContent = v.stock < 1 ? " Sold Out" : " Add to Cart (" + money(v.price_cents) + ")";
+      }
+    };
+    if (select) select.addEventListener("change", refresh);
+    refresh();
   }
 
   function card(p) {
@@ -99,7 +120,9 @@
     var img = $("[data-product-img]", node);
     if (p.images.length) { img.src = p.images[0].url; img.alt = p.images[0].alt || p.name; }
     else img.parentNode.remove();
-    $("[data-product-name]", node).textContent = p.name;
+    var link = $("[data-product-link]", node);
+    link.textContent = p.name;
+    link.href = "/shop/" + encodeURIComponent(p.slug) + "/";
     $("[data-product-desc]", node).textContent = p.description;
     if (p.heat) { var h = $("[data-product-heat]", node); h.textContent = p.heat + " heat"; h.hidden = false; }
     if (p.fulfillment === "pickup") $("[data-product-pickup]", node).hidden = false;
@@ -131,8 +154,6 @@
   }
 
   function wireAdd(btn, p, current) {
-    var v0 = current();
-    if (v0.stock < 1 && p.variations.length === 1) { btn.disabled = true; btn.lastChild.textContent = " Sold Out"; }
     btn.addEventListener("click", function () {
       var v = current();
       var have = cart.items[v.id] || 0;
