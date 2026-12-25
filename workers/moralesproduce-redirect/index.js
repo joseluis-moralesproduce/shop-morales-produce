@@ -1,6 +1,7 @@
-// moralesproduce.com and www.moralesproduce.com: the Fresh For Less store moved to
-// freshforlessnm.com on 2026-12-18, so every path is sent to the same path there.
-// This Worker is the placeholder for the future Morales Produce wholesale site.
+// Not in use since 2026-12-25: moralesproduce.com and www.moralesproduce.com now run the by-the-case
+// store (repo moralesproduce-wholesale), which forwards the old retail paths itself.
+// Kept as a way back: attached to those domains, this sends every path to the same path on
+// freshforlessnm.com, where the Fresh For Less store moved on 2026-12-18.
 const STORE = "https://freshforlessnm.com";
 
 export default {
