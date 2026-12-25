@@ -4,11 +4,13 @@
 //   POST /api/shop/checkout      { items: [{ variation_id, quantity }], delivery: "pickup" | "ship" }
 //                                -> { url } of a Square checkout page for exactly those items
 //   POST /api/shop/square-webhook  Square's payment notifications -> order alert email (alerts.js)
+//   GET  /api/shop/google-feed.xml  product feed for Google Merchant Center (feed.js)
 // Prices always come from Square: the page only sends which products and how many.
 
 import { storeFor, square, SquareError } from "./square.js";
 import { loadCatalog, publicCatalog } from "./catalog.js";
 import { handleSquareWebhook } from "./alerts.js";
+import { googleFeedXml } from "./feed.js";
 
 const MAX_LINES = 20;
 const MAX_QTY = 50;
@@ -26,6 +28,10 @@ export async function handleShop(request, env, ctx) {
   if (path.startsWith("/api/shop/photo/")) {
     if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed("GET");
     return photo(store, ctx, path.slice("/api/shop/photo/".length));
+  }
+  if (path === "/api/shop/google-feed.xml") {
+    if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed("GET");
+    return googleFeed(store, ctx, url);
   }
   if (path === "/api/shop/square-webhook") {
     if (request.method !== "POST") return methodNotAllowed("POST");
@@ -57,6 +63,24 @@ async function products(store, ctx) {
     console.error("shop catalog failed", err && err.message);
     return json(200, { ...base, ready: false, products: [] }, "no-store");
   }
+}
+
+// With the shop off the feed is empty, so Google drops the listings. If Square can't be read it
+// answers 503 instead, and Merchant Center keeps the last good copy.
+async function googleFeed(store, ctx, url) {
+  const origin = store.mode === "production" ? "https://freshforlessnm.com" : url.origin;
+  let catalog = null;
+  if (shopReady(store)) {
+    try {
+      catalog = await loadCatalog(store, ctx);
+    } catch (err) {
+      console.error("google feed catalog failed", err && err.message);
+      return new Response("Feed not available right now", { status: 503, headers: { "Retry-After": "3600" } });
+    }
+  }
+  return new Response(googleFeedXml(catalog, origin), {
+    headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff" },
+  });
 }
 
 async function photo(store, ctx, id) {
