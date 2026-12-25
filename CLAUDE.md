@@ -59,6 +59,8 @@ The online store (Fresh For Less, retail) and the wholesale business (Morales Pr
 - **Product pages:** every live Website Shop product gets `/shop/<website link name>/`, made by the Worker (`src/shop/pages.js`) from Square with the `/shop/` page's own header, nav, footer and cart, plus its own title, canonical URL, share tags and `Product` JSON-LD; `/sitemap.xml` gets those URLs added. A static page at the same path wins. With the shop off they answer 404. Tailwind classes in `pages.js` are compiled too (it is in `tailwind.config.js` content).
 - **Live vs. test:** `freshforlessnm.com` and `www` use the production Square account (Worker secret `SQUARE_TOKEN_LIVE`); every other host (preview builds, `workers.dev`, local) uses the Sandbox (`SQUARE_TOKEN_SANDBOX`). Both secrets are set in the Cloudflare dashboard, never in the repo. Until the secret exists and a shipping price is set, the API answers `ready: false` and the page keeps its plain Buy link.
 - **Shipping:** one flat USPS price per order, optionally free over a total, in `scripts/shop/shipping.json` (per Square account); `shop.py shipping --fee 8.99 --free-over 50 --save` changes it and it goes live when merged to `main`. Labels are bought by hand in Pirate Ship (it has no public API). Ask before a shipping price goes down.
+- **Shipping & Returns page (`/shipping/`):** the store's promises (ships in 1–2 business days, US only, 7 days to report damage, no change-of-mind returns on food). Keep it in step with `shipping.json` and with the Merchant Center settings when they change.
+- **Google feed:** `GET /api/shop/google-feed.xml` (`src/shop/feed.js`) lists every live, shippable Website Shop product (one item per size, with stock and price from Square) for Google Merchant Center's scheduled fetch. Pickup-only items are left out. It's empty while the shop is off. Shipping prices and the return policy are entered once in Merchant Center itself.
 - **Local test of the shop API:** `wrangler dev` can't reach Square from Claude's cloud environment (workerd ignores the proxy), so bundle `src/shop/api.js` with esbuild and run it under Node with `NODE_USE_ENV_PROXY=1` (a stand-in for `caches.default` is needed).
 
 ---
@@ -98,6 +100,7 @@ The site files below live inside `fresh_for_less_website_v11_complete/`; it is s
     ├── shop/thanks/index.html    # Where Square checkout returns (noindex; clears the cart)
     ├── visit/index.html          # Store directions, hours, map links
     ├── wholesale/index.html      # Commercial & wholesale account info
+    ├── shipping/index.html       # Shipping & Returns policy (linked from every footer and the Shop page)
     ├── privacy/index.html        # Privacy Policy
     ├── eula/index.html           # End User License Agreement
     └── images/                   # (webp/ holds the generated WebP copies) All real store, family, pottery, and product photography (og-share.jpg = link-preview crop of the trailer photo)
