@@ -3,7 +3,7 @@
 
 For each images/*.jpg (except og-share.jpg, which only link previews use) this
 writes copies 400, 640 and 800 px wide (when smaller than the photo) and one at
-full width, quality 80. Existing copies are kept; pass --force to remake them.
+full width, quality 72 (looks the same as 80 on these photos, about 20% smaller). Existing copies are kept; pass --force to remake them.
 
 Usage (from the repo root; needs Pillow):  python3 scripts/make-webp.py
 """
@@ -30,5 +30,5 @@ for jpg in sorted(glob.glob(os.path.join(ROOT, "*.jpg"))):
             continue
         os.makedirs(os.path.dirname(out), exist_ok=True)
         copy = im if w == w0 else im.resize((w, round(h0 * w / w0)), Image.LANCZOS)
-        copy.save(out, "WEBP", quality=80, method=6)
+        copy.save(out, "WEBP", quality=72, method=6)
         print("wrote", os.path.relpath(out))

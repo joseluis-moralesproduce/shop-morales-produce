@@ -279,7 +279,59 @@ def describe(cfg, it, stock=None):
     if extra:
         lines.append("   " + " | ".join(extra))
     lines.append(f"   photos: {len(d.get('image_ids') or [])}")
+    why = location_problem(cfg, it)
+    if why:
+        lines.append(f"   NEEDS SETUP: {why} (fix: online-only)")
     return "\n".join(lines)
+
+
+# Website products live only at the online location, so the website's price is never the store's price.
+def present_at(obj, loc):
+    if obj.get("present_at_all_locations"):
+        return loc not in (obj.get("absent_at_location_ids") or [])
+    return loc in (obj.get("present_at_location_ids") or [])
+
+
+def other_locations(cfg, it):
+    objs = [it] + it["item_data"].get("variations", [])
+    return any(o.get("present_at_all_locations") or any(l != cfg["location_id"] for l in (o.get("present_at_location_ids") or [])) for o in objs)
+
+
+def location_problem(cfg, it):
+    objs = [it] + it["item_data"].get("variations", [])
+    if not all(present_at(o, cfg["location_id"]) for o in objs):
+        return "not set up at the online location, so the website can't sell it"
+    if other_locations(cfg, it):
+        return "also set up at another location, so its price is shared with the store"
+    return None
+
+
+def cmd_online_only(args):
+    """Make a Website Shop product belong to the online location only: its price becomes the website's
+    price alone, and it leaves the store's Square location (and that location's overrides)."""
+    cfg = need_config()
+    it = find_item(cfg, args.product)
+    why = location_problem(cfg, it)
+    if not why:
+        print(f"OK   {it['item_data']['name']} is already at the online location only.")
+        return
+    print(f"{it['item_data']['name']}: {why}.")
+    print(f"Will make it (and its {len(it['item_data'].get('variations', []))} size(s)) online-only at {cfg['location_id']}; "
+          "it stops being sold at the store's Square location. Any Square Dashboard checkout link for it at that location stops working.")
+    if not args.save:
+        print("\nDRY RUN: nothing saved. Add --save to do it.")
+        return
+    loc = cfg["location_id"]
+    for o in [it] + it["item_data"].get("variations", []):
+        o["present_at_all_locations"] = False
+        o["present_at_location_ids"] = [loc]
+        o.pop("absent_at_location_ids", None)
+    for v in it["item_data"].get("variations", []):
+        vd = v["item_variation_data"]
+        if vd.get("location_overrides"):
+            vd["location_overrides"] = [x for x in vd["location_overrides"] if x.get("location_id") == loc]
+    api("POST", "/v2/catalog/object", {"idempotency_key": key(), "object": it})
+    print("DONE now online-only")
 
 
 def cmd_list(args):
@@ -459,6 +511,9 @@ def cmd_set_price(args):
     var = pick_variation(it, args.size)
     vd = var["item_variation_data"]
     old, new = (vd.get("price_money") or {}).get("amount"), money(args.price)
+    if other_locations(cfg, it):
+        sys.exit(f"{it['item_data']['name']} is also set up at the store's Square location, so this would change the store's price too. "
+                 f"Website prices are kept separate: run 'online-only {args.product}' first.")
     warn = "  (PRICE GOES DOWN: confirm with the owner first)" if old is not None and new < old else ""
     print(f"Will change {it['item_data']['name']} {vd.get('name') or ''}: {dollars(old)} -> {dollars(new)}{warn}")
     if not args.save:
@@ -772,6 +827,9 @@ def main():
     s.add_argument("--photo", action="append")
     s.add_argument("--save", action="store_true")
 
+    s = sub.add_parser("online-only", help="make a product belong to the online location only (website price separate from the store)")
+    s.add_argument("product")
+    s.add_argument("--save", action="store_true")
     s = sub.add_parser("set-price", help="change a product's price")
     s.add_argument("product")
     s.add_argument("price")
@@ -818,7 +876,7 @@ def main():
     args = p.parse_args()
     try:
         {"setup": cmd_setup, "list": cmd_list, "show": cmd_show, "add": cmd_add, "adopt": cmd_adopt,
-         "set-price": cmd_set_price, "stock": cmd_stock, "photo": cmd_photo, "shipping": cmd_shipping, "orders": cmd_orders, "fulfill": cmd_fulfill, "webhook": cmd_webhook,
+         "set-price": cmd_set_price, "online-only": cmd_online_only, "stock": cmd_stock, "photo": cmd_photo, "shipping": cmd_shipping, "orders": cmd_orders, "fulfill": cmd_fulfill, "webhook": cmd_webhook,
          "hide": lambda a: cmd_visibility(a, False), "show-on-site": lambda a: cmd_visibility(a, True)}[args.cmd](args)
     except SquareError as e:
         sys.exit(str(e))

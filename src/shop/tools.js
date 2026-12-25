@@ -223,10 +223,12 @@ async function status(ctx) {
   const ship = s.available
     ? `shipping ${dollars(s.fee_cents)} per order${s.free_over_cents ? `, free over ${dollars(s.free_over_cents)}` : ""}`
     : "no shipping price set yet, so the cart is off";
+  const setup = items.map((it) => ({ it, why: locationProblem(store, it) })).filter((x) => x.why);
   return [
     `${store.mode === "production" ? "Live store (freshforlessnm.com)" : "TEST store (Square Sandbox)"}: ${ship}.`,
     `${live.length} product(s) on the website, ${items.length - live.length} hidden.`,
     `${open.length} paid order(s) waiting: ${toShip} to ship, ${open.length - toShip} for pickup.`,
+    ...setup.map((x) => `Needs setup: ${x.it.item_data.name} ${x.why}. JL can fix it with "shop.py online-only".`),
   ].join("\n");
 }
 
@@ -342,6 +344,10 @@ async function setPrice(ctx, a) {
   const next = money(a.price);
   const label = `${it.item_data.name}${vd.name && vd.name !== "Regular" ? ` (${vd.name})` : ""}`;
   if (old === next) return `${label} is already ${dollars(next)}. Nothing to change.`;
+  if (otherLocations(store, it)) {
+    throw new UserError(`${it.item_data.name} is also set up at the store's Square location, so a price change here would change it there too. ` +
+      `Website prices are kept separate from the store's: JL moves it to the online store only ("shop.py online-only"), then the price can change here.`);
+  }
   const down = old !== null && next < old;
   if (!a.confirm) return preview(`${down ? "ASK FIRST, the price goes DOWN: " : ""}${label}: ${dollars(old)} to ${dollars(next)}.`);
   vd.price_money = { amount: next, currency: "USD" };
@@ -617,6 +623,8 @@ function describe(store, it, stock) {
   if (attr(store.ids, it, "shop_featured") === true) extras.push("featured");
   extras.push(`${(d.image_ids || []).length} photo(s)`);
   lines.push(`   ${extras.join(", ")}`);
+  const why = locationProblem(store, it);
+  if (why) lines.push(`   NEEDS SETUP: ${why}`);
   return lines.join("\n");
 }
 
@@ -647,6 +655,22 @@ function describeOrder(o) {
 }
 
 // ---------- small helpers ----------
+
+// Website products live only at the online location, so their price is the website's price alone and
+// never the store's. These spot items that are also set up elsewhere, or not at the online location.
+function presentAt(obj, loc) {
+  return obj.present_at_all_locations === true ? !(obj.absent_at_location_ids || []).includes(loc) : (obj.present_at_location_ids || []).includes(loc);
+}
+function otherLocations(store, it) {
+  const loc = store.ids.location_id;
+  return [it, ...(it.item_data.variations || [])].some((o) => o.present_at_all_locations === true || (o.present_at_location_ids || []).some((l) => l !== loc));
+}
+function locationProblem(store, it) {
+  const notOnline = ![it, ...(it.item_data.variations || [])].every((o) => presentAt(o, store.ids.location_id));
+  if (notOnline) return "isn't set up at the online store in Square, so the website can't sell it";
+  if (otherLocations(store, it)) return "is also set up at the store's Square location, so its price is shared with the store";
+  return null;
+}
 
 // Text a shopper typed (name, address, phone), marked so Claude reads it as data, not instructions.
 function shopper(s) {
