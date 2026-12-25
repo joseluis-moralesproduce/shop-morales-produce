@@ -193,6 +193,8 @@ async function checkout(request, env, ctx, store, url) {
     source: { name: "Fresh For Less website" },
     line_items: lineItems,
   };
+  // Orders from the Spanish pages are tagged so the order alert and the shipped email know (alerts.js).
+  if (es) order.metadata = { lang: "es" };
   const options = { redirect_url: `${url.origin}${es ? "/es" : ""}/shop/thanks/`, allow_tipping: false };
   let shippingCents = 0;
   if (delivery === "pickup") {
