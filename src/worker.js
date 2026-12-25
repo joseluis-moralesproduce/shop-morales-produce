@@ -17,6 +17,7 @@
 
 import { handleEmail } from "./email.js";
 import { handleShop } from "./shop/api.js";
+import { handleWellKnown } from "./shop/oauth.js";
 import { handleShopPath, handleSitemap } from "./shop/pages.js";
 
 const FIELDS = {
@@ -41,6 +42,8 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/shop/")) return handleShop(request, env, ctx);
+    // OAuth discovery for the store's voice tools (src/shop/oauth.js).
+    if (url.pathname.startsWith("/.well-known/oauth-")) return handleWellKnown(request);
     if (url.pathname.startsWith("/shop/")) return handleShopPath(request, env, ctx);
     if (url.pathname === "/sitemap.xml") return handleSitemap(request, env, ctx);
     if (url.pathname === "/api/wholesale-inquiry") {

@@ -11,7 +11,7 @@
     "binding": "ASSETS",
     // Only these paths reach the Worker code; every other path is served straight from the assets.
     // /shop/* and /sitemap.xml are passed through to the assets except for product pages (src/shop/pages.js).
-    "run_worker_first": ["/api/*", "/shop/*", "/sitemap.xml"],
+    "run_worker_first": ["/api/*", "/shop/*", "/sitemap.xml", "/.well-known/oauth-protected-resource*", "/.well-known/oauth-authorization-server*"],
     // Unknown paths get 404.html (with the site's header and links) instead of a blank page.
     "not_found_handling": "404-page"
   },
@@ -28,7 +28,10 @@
     "ORDER_ALERT_FROM": "Fresh For Less Orders <orders@freshforlessnm.com>",
     // Customer email to the store's addresses (Email Routing -> this Worker, src/email.js) is forwarded
     // to every inbox here (comma-separated). Each must be a verified destination address in Email Routing.
-    "EMAIL_FORWARD_TO": "joseluis@moralesproduce.com,paloma@moralesproduce.com"
+    "EMAIL_FORWARD_TO": "joseluis@moralesproduce.com,paloma@moralesproduce.com",
+    // Who can sign in to the store's voice tools (the "Fresh For Less Shop" connector, src/shop/mcp.js).
+    // Sign-in codes are emailed from ORDER_ALERT_FROM through POSTMARK_STORE_TOKEN. Remove an address to cut it off.
+    "SHOP_TOOLS_USERS": "joseluis@moralesproduce.com,paloma@moralesproduce.com"
   },
   // The store's own database (order log for order alerts, src/shop/alerts.js). Tables: migrations/.
   "d1_databases": [

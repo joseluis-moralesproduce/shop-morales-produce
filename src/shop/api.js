@@ -5,12 +5,16 @@
 //                                -> { url } of a Square checkout page for exactly those items
 //   POST /api/shop/square-webhook  Square's payment notifications -> order alert email (alerts.js)
 //   GET  /api/shop/google-feed.xml  product feed for Google Merchant Center (feed.js)
+//   POST /api/shop/mcp           the store's voice tools for Claude (mcp.js, tools.js)
+//   /api/shop/oauth/*            sign-in for those tools (oauth.js)
 // Prices always come from Square: the page only sends which products and how many.
 
 import { storeFor, square, SquareError } from "./square.js";
 import { loadCatalog, publicCatalog } from "./catalog.js";
 import { handleSquareWebhook } from "./alerts.js";
 import { googleFeedXml } from "./feed.js";
+import { handleMcp } from "./mcp.js";
+import { handleOAuth } from "./oauth.js";
 
 const MAX_LINES = 20;
 const MAX_QTY = 50;
@@ -29,6 +33,8 @@ export async function handleShop(request, env, ctx) {
     if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed("GET");
     return photo(store, ctx, path.slice("/api/shop/photo/".length));
   }
+  if (path === "/api/shop/mcp") return handleMcp(request, env, ctx);
+  if (path.startsWith("/api/shop/oauth/")) return handleOAuth(request, env, ctx, path);
   if (path === "/api/shop/google-feed.xml") {
     if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed("GET");
     return googleFeed(store, ctx, url);
