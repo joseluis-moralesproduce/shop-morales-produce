@@ -40,7 +40,7 @@ export async function handleShopPath(request, env, ctx) {
 
   const shell = await env.ASSETS.fetch(new Request(new URL("/shop/", url), { headers: { Accept: "text/html" } }));
   if (!shell.ok) return asset;
-  const html = productPage(await shell.text(), product, siteOrigin(store, url));
+  const html = productPage(await shell.text(), product, siteOrigin(store, url), store.shipping);
   if (!html) return asset;
   return new Response(request.method === "HEAD" ? null : html, { status: 200, headers: PAGE_HEADERS });
 }
@@ -64,7 +64,7 @@ export async function handleSitemap(request, env, ctx) {
   }
 }
 
-function productPage(shell, p, origin) {
+function productPage(shell, p, origin, shipping) {
   const start = shell.indexOf("<main");
   const end = shell.indexOf("</main>");
   if (start < 0 || end < 0) return null;
@@ -104,6 +104,8 @@ function productPage(shell, p, origin) {
       priceCurrency: "USD",
       availability: v.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
       seller: { "@type": "Organization", name: "Morales Produce Co., LLC" },
+      hasMerchantReturnPolicy: returnPolicy(origin),
+      shippingDetails: p.fulfillment === "ship" && shipping && shipping.available ? shippingDetails(shipping, v.price_cents) : undefined,
     })),
   };
   if (v0.sku && p.variations.length === 1) ld.sku = v0.sku;
@@ -204,6 +206,31 @@ function productMain(p) {
   </div>
 
 </main>`;
+}
+
+// What /shipping/ promises, in Google's terms: no change-of-mind returns on food (damaged or wrong
+// items are replaced or refunded, which isn't a return), US addresses, ships in 1-2 business days.
+function returnPolicy(origin) {
+  return {
+    "@type": "MerchantReturnPolicy",
+    applicableCountry: "US",
+    returnPolicyCategory: "https://schema.org/MerchantReturnNotPermitted",
+    merchantReturnLink: `${origin}/shipping/`,
+  };
+}
+
+function shippingDetails(shipping, priceCents) {
+  const free = shipping.free_over_cents && priceCents >= shipping.free_over_cents;
+  return {
+    "@type": "OfferShippingDetails",
+    shippingRate: { "@type": "MonetaryAmount", value: free ? "0.00" : (shipping.fee_cents / 100).toFixed(2), currency: "USD" },
+    shippingDestination: { "@type": "DefinedRegion", addressCountry: "US" },
+    deliveryTime: {
+      "@type": "ShippingDeliveryTime",
+      handlingTime: { "@type": "QuantitativeValue", minValue: 1, maxValue: 2, unitCode: "DAY" },
+      transitTime: { "@type": "QuantitativeValue", minValue: 2, maxValue: 5, unitCode: "DAY" },
+    },
+  };
 }
 
 // The live store's pages and sitemap always name https://freshforlessnm.com, even when visited on www.

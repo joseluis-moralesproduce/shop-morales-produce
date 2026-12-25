@@ -12,11 +12,16 @@
 // Without the webhook key the endpoint answers 200 and does nothing (logged); without the email
 // settings orders are still recorded and the alert is skipped (logged). Square sends every payment of
 // the account here, the ERP's invoice payments too: those are dropped on their location id unread.
+//
+// Shipped emails: on order.fulfillment.updated, when a website order's shipment is marked COMPLETED
+// with a tracking number (by the voice tools, shop.py fulfill or the Square Dashboard), the customer
+// gets a "your order is on its way" email with the tracking link, once (D1 table order_emails).
+// The ERP's orders arrive here too and are dropped on their location id unread.
 
 import { storeFor, square } from "./square.js";
 
 const ORDER_SOURCE = "Fresh For Less website";
-const EVENTS = new Set(["payment.created", "payment.updated"]);
+const EVENTS = new Set(["payment.created", "payment.updated", "order.fulfillment.updated"]);
 
 export async function handleSquareWebhook(request, env, ctx) {
   const store = storeFor(request, env);
@@ -38,6 +43,7 @@ export async function handleSquareWebhook(request, env, ctx) {
     return text(400, "Bad JSON.");
   }
   if (!EVENTS.has(event.type)) return text(200, "Ignored.");
+  if (event.type === "order.fulfillment.updated") return shippedNotice(event, env, store);
   const payment = ((event.data || {}).object || {}).payment || {};
   // Only completed payments at the online location; the ERP's invoice payments are at another location.
   if (payment.status !== "COMPLETED" || !payment.order_id || payment.location_id !== store.ids.location_id) {
@@ -172,6 +178,113 @@ async function sendAlert(env, store, order, stock) {
     console.error("Postmark request failed", err && err.message);
     return false;
   }
+}
+
+async function shippedNotice(event, env, store) {
+  const u = ((event.data || {}).object || {}).order_fulfillment_updated || {};
+  if (u.location_id !== store.ids.location_id || !u.order_id) return text(200, "Ignored.");
+  if (!(u.fulfillment_update || []).some((x) => x.new_state === "COMPLETED")) return text(200, "Ignored.");
+
+  const { order } = await square(store, "GET", `/v2/orders/${encodeURIComponent(u.order_id)}`);
+  if (!order || order.location_id !== store.ids.location_id || (order.source || {}).name !== ORDER_SOURCE) return text(200, "Ignored.");
+  const f = (order.fulfillments || []).find((x) => x.type === "SHIPMENT" && x.state === "COMPLETED");
+  const det = (f && f.shipment_details) || {};
+  if (!f || !det.tracking_number) return text(200, "Ignored: not a shipped order with tracking.");
+
+  let email = (det.recipient || {}).email_address || "";
+  if (!email) {
+    for (const t of order.tenders || []) {
+      try {
+        const { payment } = await square(store, "GET", `/v2/payments/${encodeURIComponent(t.payment_id || t.id)}`);
+        if (payment && payment.buyer_email_address) {
+          email = payment.buyer_email_address;
+          break;
+        }
+      } catch (err) {
+        console.error("shipped email: payment lookup failed", err && err.message);
+      }
+    }
+  }
+  if (!email) {
+    console.log("shipped email skipped: no customer email", store.mode, order.reference_id);
+    return text(200, "No customer email.");
+  }
+  if (!env.POSTMARK_STORE_TOKEN || !env.ORDER_ALERT_FROM) {
+    console.log("shipped email skipped (email not set up)", store.mode, order.reference_id);
+    return text(200, "Email not set up.");
+  }
+
+  const claim = await env.DB.prepare("INSERT OR IGNORE INTO order_emails (order_id, kind, mode, sent_at) VALUES (?, 'shipped', ?, ?)")
+    .bind(order.id, store.mode, `sending ${new Date().toISOString()}`)
+    .run();
+  if (!claim.meta || claim.meta.changes === 0) return text(200, "Already sent.");
+
+  const { subject, text: body } = shippedMessage(store, order, f);
+  let ok = false;
+  try {
+    const res = await fetch(env.POSTMARK_API_URL || "https://api.postmarkapp.com/email", {
+      method: "POST",
+      headers: { "X-Postmark-Server-Token": env.POSTMARK_STORE_TOKEN, Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        From: env.ORDER_ALERT_FROM,
+        To: email,
+        ...(env.STORE_REPLY_TO ? { ReplyTo: env.STORE_REPLY_TO } : {}),
+        Subject: subject,
+        TextBody: body,
+        MessageStream: env.ORDER_ALERT_STREAM || "outbound",
+        Tag: "store-order-shipped",
+      }),
+    });
+    ok = res.ok;
+    if (!ok) console.error("Postmark error (shipped email)", res.status, (await res.text()).slice(0, 300));
+  } catch (err) {
+    console.error("Postmark request failed (shipped email)", err && err.message);
+  }
+  if (!ok) {
+    await env.DB.prepare("DELETE FROM order_emails WHERE order_id = ? AND kind = 'shipped'").bind(order.id).run();
+    return text(502, "Email failed; Square will retry.");
+  }
+  await env.DB.prepare("UPDATE order_emails SET sent_at = ? WHERE order_id = ? AND kind = 'shipped'").bind(new Date().toISOString(), order.id).run();
+  return text(200, "Shipped email sent.");
+}
+
+const TRACKING_LINKS = {
+  USPS: (n) => `https://tools.usps.com/go/TrackConfirmAction?tLabels=${encodeURIComponent(n)}`,
+  UPS: (n) => `https://www.ups.com/track?tracknum=${encodeURIComponent(n)}`,
+  FEDEX: (n) => `https://www.fedex.com/fedextrack/?trknbr=${encodeURIComponent(n)}`,
+};
+
+export function shippedMessage(store, order, f) {
+  const det = f.shipment_details || {};
+  const r = det.recipient || {};
+  const first = (r.display_name || "").trim().split(/\s+/)[0];
+  const ref = order.reference_id || order.id;
+  const carrier = (det.carrier || "USPS").trim();
+  const link = (TRACKING_LINKS[carrier.toUpperCase().replace(/\s+/g, "")] || (() => ""))(det.tracking_number);
+  const items = (order.line_items || []).map((li) => `  ${li.quantity} x ${li.name}${li.variation_name && li.variation_name !== "Regular" ? ` (${li.variation_name})` : ""}`);
+  const a = r.address || {};
+  const to = [a.address_line_1, a.address_line_2, `${a.locality || ""}, ${a.administrative_district_level_1 || ""} ${a.postal_code || ""}`.trim()].filter((x) => x && x !== ",");
+  const test = store.mode === "production" ? "" : "[TEST] ";
+  const lines = [
+    `Hi${first ? ` ${first}` : ""},`,
+    "",
+    `Good news: your Fresh For Less order ${ref} is packed and on its way.`,
+    "",
+    ...items,
+    "",
+    `Tracking (${carrier}): ${det.tracking_number}`,
+    ...(link ? [`Track it here: ${link}`] : []),
+    ...(to.length ? ["", "Shipping to:", ...to.map((x) => `  ${x}`)] : []),
+    "",
+    "It usually arrives in 2 to 5 business days. If anything shows up damaged or isn't right, give us a call within 7 days and we'll make it right.",
+    "",
+    "Thank you for supporting our family store.",
+    "",
+    "The Morales family",
+    "Fresh For Less, 102-B Sheriff's Posse Rd, Bernalillo, NM",
+    "(505) 717-5380  |  freshforlessnm.com",
+  ];
+  return { subject: `${test}Your Fresh For Less order ${ref} is on its way`, text: lines.join("\n") + "\n" };
 }
 
 function text(status, body) {
