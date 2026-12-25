@@ -151,6 +151,7 @@ export function alertMessage(store, order, stock) {
       ? 'Pack it, then buy the label in Pirate Ship. Tell Claude "make the Pirate Ship list", and when it ships "' + ref + ' shipped, tracking ...".'
       : 'Set it aside at the counter. When they pick it up, tell Claude "' + ref + ' was picked up".',
     ...(lowStock ? ["", "Heads up: stock is running low on this item."] : []),
+    ...(spanish(order) ? ["", "Ordered from the Spanish site: they may prefer Spanish when you call. Their shipping email goes out in Spanish."] : []),
   ];
   return {
     subject: `${test}${ship ? "Ship" : "Pickup"} order ${ref}: ${money(order.total_money)} - ${(order.line_items || []).map((li) => `${li.quantity} x ${li.name}`).join(", ")}`.slice(0, 150),
@@ -269,6 +270,28 @@ export function shippedMessage(store, order, f) {
   const a = r.address || {};
   const to = [a.address_line_1, a.address_line_2, `${a.locality || ""}, ${a.administrative_district_level_1 || ""} ${a.postal_code || ""}`.trim()].filter((x) => x && x !== ",");
   const test = store.mode === "production" ? "" : "[TEST] ";
+  if (spanish(order)) {
+    const es = [
+      `Hola${first ? ` ${first}` : ""},`,
+      "",
+      `Buenas noticias: su pedido de Fresh For Less ${ref} ya está empacado y en camino.`,
+      "",
+      ...items,
+      "",
+      `Número de rastreo (${carrier}): ${det.tracking_number}`,
+      ...(link ? [`Rastréelo aquí: ${link}`] : []),
+      ...(to.length ? ["", "Se envía a:", ...to.map((x) => `  ${x}`)] : []),
+      "",
+      "Normalmente llega en 2 a 5 días hábiles. Si algo llega dañado o no está bien, llámenos dentro de 7 días y se lo arreglamos.",
+      "",
+      "Gracias por apoyar a nuestra tienda familiar.",
+      "",
+      "La familia Morales",
+      "Fresh For Less, 102-B Sheriff's Posse Rd, Bernalillo, NM",
+      "(505) 717-5380  |  freshforlessnm.com/es/",
+    ];
+    return { subject: `${test}Su pedido de Fresh For Less ${ref} va en camino`, text: es.join("\n") + "\n" };
+  }
   const lines = [
     `Hi${first ? ` ${first}` : ""},`,
     "",
@@ -289,6 +312,11 @@ export function shippedMessage(store, order, f) {
     "(505) 717-5380  |  freshforlessnm.com",
   ];
   return { subject: `${test}Your Fresh For Less order ${ref} is on its way`, text: lines.join("\n") + "\n" };
+}
+
+// Set on orders placed from the Spanish pages (src/shop/api.js checkout).
+function spanish(order) {
+  return Boolean(order && order.metadata && order.metadata.lang === "es");
 }
 
 function staleSending() {
