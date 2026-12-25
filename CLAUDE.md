@@ -36,12 +36,13 @@ This repository contains the static multi-page website for **Fresh For Less** (D
 
 The online store (Fresh For Less, retail) and the wholesale business (Morales Produce Co. and its ERP at `app.moralesproduce.com`) must stay fully separate.
 
-- **Domains:** retail is `freshforlessnm.com`; wholesale is `moralesproduce.com`. Never put store pages, carts or customer logins on the wholesale domain, and never put wholesale prices or accounts in the store. Store cookies stay host-only (no `Domain=` attribute) so they never reach `*.moralesproduce.com`.
+- **Domains:** retail is `freshforlessnm.com`; wholesale is `moralesproduce.com`. Never put Fresh For Less store pages, carts or customer logins on the wholesale domain, and never put wholesale prices or accounts in the store. Store cookies stay host-only (no `Domain=` attribute) so they never reach `*.moralesproduce.com`.
 - **Square:** the Square account (merchant "Morales Produce Co.") is shared: the ERP creates payment links for its emailed invoices (order source "Morales Produce", redirect to `app.moralesproduce.com/paid`). Never list, edit, cancel or refund the ERP's payment links or orders. Website products, orders and stock are the only Square objects the store and its tools may change. The catalog was cleared of old Zoho Books test items on 2026-12-18; only website products belong in it.
 - **Voice/Claude tools:** the "Morales Produce" connector is the wholesale ERP. Store tools are separate and their names start with `shop_`, so a request like "add a product" never lands in the wrong system.
 - **Email:** store emails (orders) use their own sender and Postmark stream, separate from wholesale mail.
 - **Customer email:** mail to the store's addresses (e.g. `hello@freshforlessnm.com`) comes in through Cloudflare Email Routing on freshforlessnm.com (rule action "Send to a Worker": `shop-morales-produce`). The Worker's `email` handler (`src/email.js`) forwards each message to every inbox in `EMAIL_FORWARD_TO` (`wrangler.jsonc` vars: JL and Paloma); each inbox must be a verified destination address in Email Routing. Replies go out from the person's own inbox.
 - **For now** the `/wholesale/` info page and its inquiry form are still on the store site; they move to `moralesproduce.com` when the wholesale site is built.
+- **Wholesale store:** a separate online ordering store for wholesale buyers is planned in its own repo, `moralesproduce-wholesale` (it will take over `moralesproduce.com` from the redirect Worker). Do its work there, not here.
 
 ---
 
