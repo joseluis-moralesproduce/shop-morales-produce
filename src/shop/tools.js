@@ -321,8 +321,10 @@ async function addProduct(ctx, a) {
       ...(description ? { description } : {}),
     },
   };
-  // Same product on the same day = same key, so a repeated "yes, save it" can't add it twice.
-  const key = await hashKey(`add:${store.mode}:${slug}:${new Date().toISOString().slice(0, 10)}`);
+  // Same product within the same 5 minutes = same key, so a "yes, save it" sent twice at once can't add
+  // it twice (later repeats are caught by the name check above). Not longer: Square replays its old
+  // answer for a reused key, so a product deleted and added again later would silently not be made.
+  const key = await hashKey(`add:${store.mode}:${slug}:${Math.floor(Date.now() / 300000)}`);
   const res = await square(store, "POST", "/v2/catalog/object", { idempotency_key: key, object: item });
   const obj = res.catalog_object;
   if (a.stock !== undefined) await putStock(store, obj.item_data.variations[0].id, a.stock);
@@ -363,7 +365,9 @@ async function setStock(ctx, a) {
   const vn = v.item_variation_data.name;
   const label = `${it.item_data.name}${vn && vn !== "Regular" ? ` (${vn})` : ""}`;
   if (!a.confirm) return preview(`${label} stock at ${LOCATION_NAME}: ${cur === undefined ? "not counted" : curN} to ${next}.`);
-  await putStock(store, v.id, next);
+  // "Add" goes in as a change (+N or -N), so a sale at the same moment isn't overwritten; "set" is a count.
+  if (mode === "add") await adjustStock(store, v.id, a.quantity);
+  else await putStock(store, v.id, next);
   await done(ctx, "shop_set_stock", a, `${cur ?? "none"} -> ${next}`);
   return `Saved: ${label} now has ${next} in stock (was ${cur === undefined ? "not counted" : curN}).`;
 }
@@ -483,6 +487,27 @@ async function counts(store, ids) {
     } while (cursor);
   }
   return out;
+}
+
+async function adjustStock(store, variationId, delta) {
+  if (!delta) return;
+  await square(store, "POST", "/v2/inventory/changes/batch-create", {
+    idempotency_key: crypto.randomUUID(),
+    changes: [
+      {
+        type: "ADJUSTMENT",
+        adjustment: {
+          catalog_object_id: variationId,
+          location_id: store.ids.location_id,
+          // Square moves stock between states: NONE -> IN_STOCK adds; IN_STOCK -> WASTE takes away.
+          from_state: delta > 0 ? "NONE" : "IN_STOCK",
+          to_state: delta > 0 ? "IN_STOCK" : "WASTE",
+          quantity: String(Math.abs(delta)),
+          occurred_at: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
+        },
+      },
+    ],
+  });
 }
 
 async function putStock(store, variationId, qty) {
@@ -610,10 +635,10 @@ function describeOrder(o) {
   const ad = r.address || {};
   let how = "no delivery info";
   if (f && f.type === "SHIPMENT") {
-    how = `SHIP to ${r.display_name || "?"}, ${[ad.address_line_1, ad.address_line_2, ad.locality, ad.administrative_district_level_1, ad.postal_code].filter(Boolean).join(", ")}`;
-    if (det.tracking_number) how += `; tracking ${det.carrier || ""} ${det.tracking_number}`;
+    how = `SHIP to ${shopper(r.display_name)}, ${shopper([ad.address_line_1, ad.address_line_2, ad.locality, ad.administrative_district_level_1, ad.postal_code].filter(Boolean).join(", "))}`;
+    if (det.tracking_number) how += `; tracking ${shopper(`${det.carrier || ""} ${det.tracking_number}`.trim())}`;
   } else if (f) {
-    how = `PICKUP for ${r.display_name || "?"}${r.phone_number ? `, ${r.phone_number}` : ""}`;
+    how = `PICKUP for ${shopper(r.display_name)}${r.phone_number ? `, ${shopper(r.phone_number)}` : ""}`;
   }
   const finished = (f && f.state === "COMPLETED") || o.state === "COMPLETED";
   const when = new Date(o.created_at).toLocaleString("en-US", { timeZone: "America/Denver", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -622,6 +647,12 @@ function describeOrder(o) {
 }
 
 // ---------- small helpers ----------
+
+// Text a shopper typed (name, address, phone), marked so Claude reads it as data, not instructions.
+function shopper(s) {
+  const t = String(s || "").replace(/[\u00ab\u00bb\r\n]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+  return t ? `\u00ab${t}\u00bb` : "?";
+}
 
 async function hashKey(s) {
   const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));

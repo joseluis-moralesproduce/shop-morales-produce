@@ -68,8 +68,9 @@ export async function handleSquareWebhook(request, env, ctx) {
   }
 
   // Claim the alert so two webhook calls for the same order can't both email it.
-  const claim = await env.DB.prepare("UPDATE web_orders SET alert_sent_at = ? WHERE order_id = ? AND alert_sent_at IS NULL")
-    .bind(`sending ${new Date().toISOString()}`, order.id)
+  // A "sending" mark older than 10 minutes was left by a run that died: Square's retry may take it over.
+  const claim = await env.DB.prepare("UPDATE web_orders SET alert_sent_at = ? WHERE order_id = ? AND (alert_sent_at IS NULL OR (alert_sent_at LIKE 'sending %' AND alert_sent_at < ?))")
+    .bind(`sending ${new Date().toISOString()}`, order.id, staleSending())
     .run();
   if (!claim.meta || claim.meta.changes === 0) return text(200, "Already sent.");
 
@@ -214,6 +215,9 @@ async function shippedNotice(event, env, store) {
     return text(200, "Email not set up.");
   }
 
+  await env.DB.prepare("DELETE FROM order_emails WHERE order_id = ? AND kind = 'shipped' AND sent_at LIKE 'sending %' AND sent_at < ?")
+    .bind(order.id, staleSending())
+    .run();
   const claim = await env.DB.prepare("INSERT OR IGNORE INTO order_emails (order_id, kind, mode, sent_at) VALUES (?, 'shipped', ?, ?)")
     .bind(order.id, store.mode, `sending ${new Date().toISOString()}`)
     .run();
@@ -285,6 +289,10 @@ export function shippedMessage(store, order, f) {
     "(505) 717-5380  |  freshforlessnm.com",
   ];
   return { subject: `${test}Your Fresh For Less order ${ref} is on its way`, text: lines.join("\n") + "\n" };
+}
+
+function staleSending() {
+  return `sending ${new Date(Date.now() - 10 * 60 * 1000).toISOString()}`;
 }
 
 function text(status, body) {

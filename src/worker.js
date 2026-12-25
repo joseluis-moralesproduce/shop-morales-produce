@@ -68,6 +68,12 @@ async function handleInquiry(request, env) {
     return reply(400, { ok: false, error: "Please fill out the form and try again." });
   }
 
+  // A few sends a minute per address is plenty for people; bots get the same "sent" answer and nothing goes out.
+  if (env.FORM_LIMIT) {
+    const { success } = await env.FORM_LIMIT.limit({ key: `inquiry:${request.headers.get("CF-Connecting-IP") || "unknown"}` });
+    if (!success) return reply(429, { ok: false, error: "That's a lot of messages at once. Please wait a minute, or call us at (505) 717-5380." });
+  }
+
   // Spam traps: a hidden field people never fill, and a form that was submitted too fast.
   const startedAt = Number(form.get("started_at"));
   if ((form.get("website") || "").toString().trim() !== "" || !startedAt || Date.now() - startedAt < MIN_FILL_MS) {
