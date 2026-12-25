@@ -12,8 +12,9 @@
 //   Without them the form answers "not available, please call" instead of dropping the inquiry.
 //
 // /api/shop/*  the online store: products, photos and Square checkout (see src/shop/api.js).
-// /shop/*      static pages as usual; /shop/<link name>/ for a Website Shop product is made from
-//              Square (src/shop/pages.js), and /sitemap.xml gets those product pages added.
+// /shop/*, /es/shop/*  static pages as usual; /shop/<link name>/ (and its Spanish twin under /es/)
+//              for a Website Shop product is made from Square (src/shop/pages.js), and /sitemap.xml
+//              gets those product pages added.
 
 import { handleEmail } from "./email.js";
 import { handleShop } from "./shop/api.js";
@@ -44,7 +45,7 @@ export default {
     if (url.pathname.startsWith("/api/shop/")) return handleShop(request, env, ctx);
     // OAuth discovery for the store's voice tools (src/shop/oauth.js).
     if (url.pathname.startsWith("/.well-known/oauth-")) return handleWellKnown(request);
-    if (url.pathname.startsWith("/shop/")) return handleShopPath(request, env, ctx);
+    if (url.pathname.startsWith("/shop/") || url.pathname.startsWith("/es/shop/")) return handleShopPath(request, env, ctx);
     if (url.pathname === "/sitemap.xml") return handleSitemap(request, env, ctx);
     if (url.pathname === "/api/wholesale-inquiry") {
       if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405, headers: { Allow: "POST" } });

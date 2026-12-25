@@ -126,7 +126,7 @@
     else img.parentNode.remove();
     var link = $("[data-product-link]", node);
     link.textContent = p.name;
-    link.href = "/shop/" + encodeURIComponent(p.slug) + "/";
+    link.href = (ES ? "/es/shop/" : "/shop/") + encodeURIComponent(p.slug) + "/";
     $("[data-product-desc]", node).textContent = p.description;
     if (p.heat) { var h = $("[data-product-heat]", node); h.textContent = ES ? "picor " + (HEAT_ES[p.heat] || p.heat) : p.heat + " heat"; h.hidden = false; }
     if (p.fulfillment === "pickup") $("[data-product-pickup]", node).hidden = false;
