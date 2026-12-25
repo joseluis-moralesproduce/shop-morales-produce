@@ -229,6 +229,7 @@ async function status(ctx) {
     `${live.length} product(s) on the website, ${items.length - live.length} hidden.`,
     `${open.length} paid order(s) waiting: ${toShip} to ship, ${open.length - toShip} for pickup.`,
     ...setup.map((x) => `Needs setup: ${x.it.item_data.name} ${x.why}. JL can fix it with "shop.py online-only".`),
+    ...missingSecrets(ctx.env, store.mode).map((x) => `Not set up yet: ${x}.`),
   ].join("\n");
 }
 
@@ -655,6 +656,15 @@ function describeOrder(o) {
 }
 
 // ---------- small helpers ----------
+
+// Worker secrets the store still needs (names only), so "are we ready?" has an answer by voice.
+function missingSecrets(env, mode) {
+  const live = mode === "production";
+  return [
+    [env.POSTMARK_STORE_TOKEN, "store email (POSTMARK_STORE_TOKEN): no order alerts or shipped emails"],
+    [live ? env.SQUARE_WEBHOOK_KEY_LIVE : env.SQUARE_WEBHOOK_KEY_SANDBOX, `order alerts (${live ? "SQUARE_WEBHOOK_KEY_LIVE" : "SQUARE_WEBHOOK_KEY_SANDBOX"})`],
+  ].filter(([v]) => !v).map(([, what]) => what);
+}
 
 // Website products live only at the online location, so their price is the website's price alone and
 // never the store's. These spot items that are also set up elsewhere, or not at the online location.

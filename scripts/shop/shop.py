@@ -766,6 +766,105 @@ def cmd_webhook(args):
     print(steps)
 
 
+# ---------- go-live check ----------
+
+CF_ACCOUNT = "9739cb349cc2a0d36b594a10f373b1a6"
+CF_WORKER = "shop-morales-produce"
+CF_D1 = "f430ba84-57fe-43de-9166-ddc36b87d831"
+SITE = {"production": "https://freshforlessnm.com", "sandbox": "https://shop-morales-produce.joseluis-973.workers.dev"}[ENV]
+
+
+def cloudflare(method, path, body=None):
+    """Cloudflare API (read-only use here). In Claude's cloud environment the proxy adds the token."""
+    req = urllib.request.Request("https://api.cloudflare.com/client/v4" + path, method=method,
+                                 data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Authorization": "Bearer " + os.environ.get("CLOUDFLARE_API_TOKEN", "proxy-injected"),
+                                          "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        d = json.loads(r.read())
+    if not d.get("success"):
+        raise RuntimeError(str(d.get("errors")))
+    return d["result"]
+
+
+def cmd_ready(args):
+    """Everything the shop needs before checkout can go live, as a checklist. Reads only; changes nothing."""
+    rows = []  # (ok: True/False/None, text, what to do)
+
+    def check(label, fn):
+        try:
+            rows.extend(fn())
+        except Exception as e:  # one failed lookup shouldn't hide the rest
+            rows.append((None, f"{label}: couldn't check ({str(e)[:120]})", ""))
+
+    cfg = need_config()
+
+    def square_side():
+        out = []
+        loc = api("GET", f"/v2/locations/{cfg['location_id']}").get("location", {})
+        out.append((loc.get("status") == "ACTIVE", f"Square location {LOCATION_NAME} is {loc.get('status', 'missing')}", "run setup"))
+        items = shop_items(cfg)
+        live = [it for it in items if attr(cfg, it, "shop_live") is not False]
+        out.append((bool(live), f"{len(live)} product(s) set to show on the website", "add a product, or show-on-site one"))
+        stock = counts(cfg, [v["id"] for it in live for v in it["item_data"].get("variations", [])])
+        for it in live:
+            name = it["item_data"]["name"]
+            why = location_problem(cfg, it)
+            out.append((not why, f"{name}: " + (why or "set up at the online location only"), f"online-only {attr(cfg, it, 'shop_slug') or repr(name)} --save"))
+            out.append((bool(it["item_data"].get("image_ids")), f"{name}: {len(it['item_data'].get('image_ids') or [])} photo(s)", "add a real photo (photo command or Square app)"))
+            for v in it["item_data"].get("variations", []):
+                vd = v["item_variation_data"]
+                label = f"{name}{' (' + vd['name'] + ')' if vd.get('name') and vd['name'] != 'Regular' else ''}"
+                price = (vd.get("price_money") or {}).get("amount")
+                q = stock.get(v["id"])
+                out.append((bool(price) and bool(q), f"{label}: {dollars(price)}, stock {q if q is not None else 'not counted'}", "set a price and stock"))
+        ship = json.load(open(SHIPPING_PATH)).get(ENV, {})
+        fee = ship.get("flat_fee_cents")
+        out.append((fee is not None, "Shipping price " + (f"{dollars(fee)} per order" + (f", free over {dollars(ship['free_over_cents'])}" if ship.get("free_over_cents") else "") if fee is not None else "not set (the cart stays off)"),
+                    "shipping --fee 8.99 --free-over 50 --save, then merge to main"))
+        subs = api("GET", "/v2/webhooks/subscriptions?include_disabled=true").get("subscriptions", [])
+        mine = [x for x in subs if x.get("notification_url") == WEBHOOK_URL]
+        good = bool(mine) and mine[0].get("enabled") and set(WEBHOOK_EVENTS) <= set(mine[0].get("event_types", []))
+        out.append((good, "Square order webhook " + ("on, with order and shipping events" if good else "missing or incomplete"), "webhook --save"))
+        return out
+
+    def worker_side():
+        names = {x["name"] for x in cloudflare("GET", f"/accounts/{CF_ACCOUNT}/workers/scripts/{CF_WORKER}/secrets")}
+        live = ENV == "production"
+        need = [
+            ("SQUARE_TOKEN_LIVE" if live else "SQUARE_TOKEN_SANDBOX", "Square token, so the website can read products and make checkouts"),
+            ("POSTMARK_STORE_TOKEN", "store email: order alerts, shipped emails, voice-tools sign-in codes"),
+            ("SQUARE_WEBHOOK_KEY_LIVE" if live else "SQUARE_WEBHOOK_KEY_SANDBOX", "webhook signature key, so order alerts are trusted"),
+        ]
+        return [(n in names, f"Worker secret {n}: {what}", "add it in Cloudflare: Workers & Pages > shop-morales-produce > Settings > Variables and Secrets, type Secret") for n, what in need]
+
+    def database():
+        done = {r["name"] for r in cloudflare("POST", f"/accounts/{CF_ACCOUNT}/d1/database/{CF_D1}/query", {"sql": "SELECT name FROM d1_migrations"})[0]["results"]}
+        files = sorted(f for f in os.listdir(os.path.join(HERE, "..", "..", "migrations")) if f.endswith(".sql"))
+        missing = [f for f in files if f not in done]
+        return [(not missing, f"Store database: {len(files) - len(missing)} of {len(files)} table updates applied" + (f" (missing {', '.join(missing)})" if missing else ""),
+                 "npx wrangler d1 migrations apply freshforless-store --remote")]
+
+    def website():
+        req = urllib.request.Request(SITE + "/api/shop/products", headers={"User-Agent": "Mozilla/5.0 (FreshForLess go-live check)", "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            d = json.loads(r.read())
+        return [(True if d.get("ready") else "info", f"{SITE.split('//')[1]} cart is " + ("ON" if d.get("ready") else "off (it turns on by itself once the token and shipping price are in)"), "")]
+
+    check("Square", square_side)
+    check("Worker secrets", worker_side)
+    check("Store database", database)
+    check("Website", website)
+
+    print(f"Go-live check ({ENV}):\n")
+    for ok, text, todo in rows:
+        print(f"  {'-- ' if ok == 'info' else 'OK ' if ok is True else 'TODO' if ok is False else '?? '} {text}" + (f"\n        -> {todo}" if ok is False and todo else ""))
+    print("\n  Check by hand: the store's Postmark server has freshforlessnm.com verified (DKIM and Return-Path),")
+    print("  and Cloudflare Email Routing sends hello@freshforlessnm.com to the Worker.")
+    todo = sum(1 for r in rows if r[0] is False)
+    print(f"\n{'Ready to go live.' if not todo else f'{todo} thing(s) left.'}")
+
+
 # ---------- shipping ----------
 
 def cmd_shipping(args):
@@ -827,6 +926,7 @@ def main():
     s.add_argument("--photo", action="append")
     s.add_argument("--save", action="store_true")
 
+    sub.add_parser("ready", help="go-live checklist: what's done and what's left (changes nothing)")
     s = sub.add_parser("online-only", help="make a product belong to the online location only (website price separate from the store)")
     s.add_argument("product")
     s.add_argument("--save", action="store_true")
@@ -876,7 +976,7 @@ def main():
     args = p.parse_args()
     try:
         {"setup": cmd_setup, "list": cmd_list, "show": cmd_show, "add": cmd_add, "adopt": cmd_adopt,
-         "set-price": cmd_set_price, "online-only": cmd_online_only, "stock": cmd_stock, "photo": cmd_photo, "shipping": cmd_shipping, "orders": cmd_orders, "fulfill": cmd_fulfill, "webhook": cmd_webhook,
+         "set-price": cmd_set_price, "online-only": cmd_online_only, "ready": cmd_ready, "stock": cmd_stock, "photo": cmd_photo, "shipping": cmd_shipping, "orders": cmd_orders, "fulfill": cmd_fulfill, "webhook": cmd_webhook,
          "hide": lambda a: cmd_visibility(a, False), "show-on-site": lambda a: cmd_visibility(a, True)}[args.cmd](args)
     except SquareError as e:
         sys.exit(str(e))
