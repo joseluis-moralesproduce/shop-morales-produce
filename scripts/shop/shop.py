@@ -670,7 +670,7 @@ def cmd_fulfill(args):
 WEBHOOK_NAME = "Fresh For Less website orders"
 WEBHOOK_URL = {"production": "https://freshforlessnm.com/api/shop/square-webhook",
                "sandbox": "https://shop-morales-produce.joseluis-973.workers.dev/api/shop/square-webhook"}[ENV]
-WEBHOOK_EVENTS = ["payment.created", "payment.updated"]
+WEBHOOK_EVENTS = ["payment.created", "payment.updated", "order.fulfillment.updated"]
 
 
 def cmd_webhook(args):
