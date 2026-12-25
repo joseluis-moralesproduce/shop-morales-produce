@@ -24,6 +24,7 @@ const PENDING_TTL = 15 * 60;
 const LOGIN_CODE_TTL = 10 * 60;
 const MAX_SENDS = 3;
 const MAX_ATTEMPTS = 5;
+const MAX_SENDS_PER_HOUR = 5; // code emails to one address per hour, across sign-ins
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -76,6 +77,9 @@ export async function handleOAuth(request, env, ctx, path) {
     return register(request, env);
   }
   if (path === "/api/shop/oauth/authorize") {
+    if (!(await underLimit(request, env, "oauth-authorize"))) {
+      return page(429, "Too many tries", `<p>Too many sign-in tries from here. Wait a minute, then connect again from Claude.</p>`);
+    }
     if (request.method === "GET") return authorizeStart(request, env);
     if (request.method === "POST") return authorizeStep(request, env);
     return text(405, "Method Not Allowed");
@@ -101,12 +105,16 @@ function allowedRedirect(uri) {
   return false;
 }
 
+// Per-IP limit (CHECKOUT_LIMIT: 10 a minute per key). Without the binding (local tests) it lets all through.
+async function underLimit(request, env, what) {
+  if (!env.CHECKOUT_LIMIT) return true;
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const { success } = await env.CHECKOUT_LIMIT.limit({ key: `${what}:${ip}` });
+  return success;
+}
+
 async function register(request, env) {
-  if (env.CHECKOUT_LIMIT) {
-    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-    const { success } = await env.CHECKOUT_LIMIT.limit({ key: `oauth-register:${ip}` });
-    if (!success) return oauthError(429, "invalid_request", "Too many registrations. Try again in a minute.");
-  }
+  if (!(await underLimit(request, env, "oauth-register"))) return oauthError(429, "invalid_request", "Too many registrations. Try again in a minute.");
   let body;
   try {
     body = await request.json();
@@ -181,16 +189,25 @@ async function authorizeStep(request, env) {
       console.error("shop tools sign-in: store email (POSTMARK_STORE_TOKEN / ORDER_ALERT_FROM) not set up");
       return page(503, "Sign-in isn't set up yet", `<p>The store can't email sign-in codes until its email is set up. Ask JL to finish the Postmark setup, then try again.</p>`);
     }
-    if (pending.sends >= MAX_SENDS) return page(429, "Too many codes", `<p>That's enough codes for one sign-in. Go back to Claude and connect again.</p>`);
+    // Count the send first, in one statement, so sends at the same moment can't all get through.
+    const counted = await env.DB.prepare("UPDATE oauth_pending SET sends = sends + 1 WHERE id = ? AND sends < ? RETURNING sends").bind(id, MAX_SENDS).first();
+    if (!counted) return page(429, "Too many codes", `<p>That's enough codes for one sign-in. Go back to Claude and connect again.</p>`);
     let codeHash = null;
     if (allowedUsers(env).includes(email)) {
+      const hourAgo = new Date(Date.now() - 3600 * 1000).toISOString();
+      const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_sends WHERE email = ? AND at > ?").bind(email, hourAgo).first();
+      if (recent && recent.n >= MAX_SENDS_PER_HOUR) {
+        return page(429, "Too many codes", `<p>That address got several codes in the last hour. Wait a while, then connect again from Claude.</p>`);
+      }
+      await env.DB.prepare("INSERT INTO oauth_sends (email, at) VALUES (?, ?)").bind(email, nowIso()).run();
       const code = String(randomInt(1000000)).padStart(6, "0");
       const sent = await sendCode(env, email, code, appName, pending.mode);
       if (!sent) return emailPage(id, appName, pending.mode, "The code email didn't go out. Try again in a minute.");
       codeHash = await sha256(`${id}:${code}`);
     }
     // Not on the list: nothing is sent and no code will match, but the page reads the same.
-    await env.DB.prepare("UPDATE oauth_pending SET email = ?, code_hash = ?, code_expires = ?, sends = sends + 1, attempts = 0 WHERE id = ?")
+    // A new code doesn't reset the tries: one sign-in gets MAX_ATTEMPTS guesses in all.
+    await env.DB.prepare("UPDATE oauth_pending SET email = ?, code_hash = ?, code_expires = ? WHERE id = ?")
       .bind(email, codeHash, inSeconds(LOGIN_CODE_TTL), id)
       .run();
     return codePage(id, email);
@@ -198,22 +215,27 @@ async function authorizeStep(request, env) {
 
   if (step === "code") {
     const code = String(form.get("code") || "").replace(/\D/g, "");
-    if (pending.attempts >= MAX_ATTEMPTS) {
+    // Use up one try before checking, in one statement, so guesses sent at the same moment are all counted.
+    const row = await env.DB.prepare("UPDATE oauth_pending SET attempts = attempts + 1 WHERE id = ? AND attempts < ? RETURNING attempts, code_hash, code_expires, email")
+      .bind(id, MAX_ATTEMPTS)
+      .first();
+    if (!row) {
       await env.DB.prepare("DELETE FROM oauth_pending WHERE id = ?").bind(id).run();
       return page(429, "Too many tries", `<p>Go back to Claude and connect again to get a new code.</p>`);
     }
-    const good = pending.code_hash && pending.code_expires > nowIso() && code.length === 6 && (await sha256(`${id}:${code}`)) === pending.code_hash;
+    const good = row.code_hash && row.code_expires > nowIso() && code.length === 6 && (await sha256(`${id}:${code}`)) === row.code_hash;
     if (!good) {
-      await env.DB.prepare("UPDATE oauth_pending SET attempts = attempts + 1 WHERE id = ?").bind(id).run();
-      const left = MAX_ATTEMPTS - pending.attempts - 1;
+      const left = MAX_ATTEMPTS - row.attempts;
       if (left <= 0) {
         await env.DB.prepare("DELETE FROM oauth_pending WHERE id = ?").bind(id).run();
         return page(429, "Too many tries", `<p>Go back to Claude and connect again to get a new code.</p>`);
       }
-      const why = pending.code_expires && pending.code_expires <= nowIso() ? "That code expired. Send a new one." : `That code didn't match. ${left} ${left === 1 ? "try" : "tries"} left.`;
-      return codePage(id, pending.email, why);
+      const why = row.code_expires && row.code_expires <= nowIso() ? "That code expired. Send a new one." : `That code didn't match. ${left} ${left === 1 ? "try" : "tries"} left.`;
+      return codePage(id, row.email, why);
     }
-    await env.DB.prepare("DELETE FROM oauth_pending WHERE id = ?").bind(id).run();
+    // Only the request that deletes the sign-in gets the code.
+    const claimed = await env.DB.prepare("DELETE FROM oauth_pending WHERE id = ? RETURNING id").bind(id).first();
+    if (!claimed) return page(400, "Sign-in expired", `<p>This sign-in was already used. Go back to Claude and connect again.</p>`);
     const authCode = randomToken(32);
     await env.DB.prepare(
       "INSERT INTO oauth_codes (code_hash, mode, client_id, redirect_uri, code_challenge, email, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -237,10 +259,10 @@ async function token(request, env, ctx) {
   if (grant === "authorization_code") {
     const code = params.get("code") || "";
     const hash = await sha256(code);
-    const row = await env.DB.prepare("SELECT * FROM oauth_codes WHERE code_hash = ?").bind(hash).first();
-    if (row) await env.DB.prepare("DELETE FROM oauth_codes WHERE code_hash = ?").bind(hash).run();
+    // Read and delete in one statement: a code works once, even if sent twice at the same moment.
+    const row = await env.DB.prepare("DELETE FROM oauth_codes WHERE code_hash = ? RETURNING *").bind(hash).first();
     if (!row || row.expires_at <= nowIso() || row.mode !== store.mode) return oauthError(400, "invalid_grant", "The code is wrong or expired.");
-    if (params.get("client_id") && params.get("client_id") !== row.client_id) return oauthError(400, "invalid_grant", "The code was issued to another app.");
+    if (params.get("client_id") !== row.client_id) return oauthError(400, "invalid_grant", "The code was issued to another app.");
     if (params.get("redirect_uri") && params.get("redirect_uri") !== row.redirect_uri) return oauthError(400, "invalid_grant", "redirect_uri doesn't match.");
     const verifier = params.get("code_verifier") || "";
     if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || (await s256(verifier)) !== row.code_challenge) {
@@ -252,10 +274,9 @@ async function token(request, env, ctx) {
 
   if (grant === "refresh_token") {
     const hash = await sha256(params.get("refresh_token") || "");
-    const row = await env.DB.prepare("SELECT * FROM oauth_tokens WHERE token_hash = ? AND kind = 'refresh'").bind(hash).first();
+    const row = await env.DB.prepare("DELETE FROM oauth_tokens WHERE token_hash = ? AND kind = 'refresh' RETURNING *").bind(hash).first();
     if (!row || row.expires_at <= nowIso() || row.mode !== store.mode) return oauthError(400, "invalid_grant", "Sign in again.");
-    if (params.get("client_id") && params.get("client_id") !== row.client_id) return oauthError(400, "invalid_grant", "The token was issued to another app.");
-    await env.DB.prepare("DELETE FROM oauth_tokens WHERE token_hash = ?").bind(hash).run();
+    if (params.get("client_id") !== row.client_id) return oauthError(400, "invalid_grant", "The token was issued to another app.");
     if (!allowedUsers(env).includes(row.email)) return oauthError(400, "invalid_grant", "This person can't use the shop tools.");
     return issueTokens(env, ctx, store.mode, row.client_id, row.email);
   }
@@ -294,6 +315,13 @@ async function cleanup(env) {
     await env.DB.prepare("DELETE FROM oauth_tokens WHERE expires_at <= ?").bind(now).run();
     await env.DB.prepare("DELETE FROM oauth_codes WHERE expires_at <= ?").bind(now).run();
     await env.DB.prepare("DELETE FROM oauth_pending WHERE expires_at <= ?").bind(now).run();
+    await env.DB.prepare("DELETE FROM oauth_sends WHERE at <= ?").bind(new Date(Date.now() - 86400 * 1000).toISOString()).run();
+    // Registrations that never finished a sign-in within a day.
+    await env.DB.prepare(
+      "DELETE FROM oauth_clients WHERE created_at <= ? AND client_id NOT IN (SELECT client_id FROM oauth_tokens) AND client_id NOT IN (SELECT client_id FROM oauth_pending)",
+    )
+      .bind(new Date(Date.now() - 86400 * 1000).toISOString())
+      .run();
   } catch (err) {
     console.error("oauth cleanup failed", err && err.message);
   }

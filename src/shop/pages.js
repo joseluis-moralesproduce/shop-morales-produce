@@ -15,6 +15,7 @@ const PAGE_HEADERS = {
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "X-Frame-Options": "SAMEORIGIN",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+  "Strict-Transport-Security": "max-age=31536000",
 };
 
 const SLUG_PATH = /^\/shop\/([a-z0-9][a-z0-9-]{0,80})\/?$/;
@@ -58,7 +59,7 @@ export async function handleSitemap(request, env, ctx) {
     headers.delete("Content-Length");
     headers.delete("ETag");
     headers.set("Cache-Control", "public, max-age=300");
-    return new Response(xml.replace("</urlset>", `${extra}</urlset>`), { headers });
+    return new Response(xml.replace("</urlset>", () => `${extra}</urlset>`), { headers });
   } catch {
     return asset;
   }
@@ -80,13 +81,13 @@ function productPage(shell, p, origin, shipping) {
   const firstPhoto = p.images[0] ? photo(p.images[0]) : `${origin}/images/og-share.jpg`;
 
   head = head
-    .replace(/<title>[\s\S]*?<\/title>/, `<title>${esc(title)}</title>`)
-    .replace(/<meta name="description" content="[^"]*">/, `<meta name="description" content="${esc(description)}">`)
-    .replace(/<link rel="canonical" href="[^"]*">/, `<link rel="canonical" href="${esc(url)}">`)
-    .replace(/<meta property="og:title" content="[^"]*">/, `<meta property="og:title" content="${esc(title)}">`)
-    .replace(/<meta property="og:description" content="[^"]*">/, `<meta property="og:description" content="${esc(description)}">`)
-    .replace(/<meta property="og:url" content="[^"]*">/, `<meta property="og:url" content="${esc(url)}">`)
-    .replace(/<meta property="og:image" content="[^"]*">/, `<meta property="og:image" content="${esc(firstPhoto)}">`);
+    .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${esc(title)}</title>`)
+    .replace(/<meta name="description" content="[^"]*">/, () => `<meta name="description" content="${esc(description)}">`)
+    .replace(/<link rel="canonical" href="[^"]*">/, () => `<link rel="canonical" href="${esc(url)}">`)
+    .replace(/<meta property="og:title" content="[^"]*">/, () => `<meta property="og:title" content="${esc(title)}">`)
+    .replace(/<meta property="og:description" content="[^"]*">/, () => `<meta property="og:description" content="${esc(description)}">`)
+    .replace(/<meta property="og:url" content="[^"]*">/, () => `<meta property="og:url" content="${esc(url)}">`)
+    .replace(/<meta property="og:image" content="[^"]*">/, () => `<meta property="og:image" content="${esc(firstPhoto)}">`);
 
   const ld = {
     "@context": "https://schema.org",
@@ -111,8 +112,8 @@ function productPage(shell, p, origin, shipping) {
   if (v0.sku && p.variations.length === 1) ld.sku = v0.sku;
   const ldBlock = `  <script type="application/ld+json">\n${JSON.stringify(ld, null, 2).replace(/</g, "\\u003c")}\n  </script>\n`;
   // Swap the /shop/ page's own Product block for this product's.
-  const swapped = head.replace(/  <script type="application\/ld\+json">\s*\{\s*"@context": "https:\/\/schema.org",\s*"@type": "Product"[\s\S]*?<\/script>\n/, ldBlock);
-  head = swapped === head ? head.replace("</head>", `${ldBlock}</head>`) : swapped;
+  const swapped = head.replace(/  <script type="application\/ld\+json">\s*\{\s*"@context": "https:\/\/schema.org",\s*"@type": "Product"[\s\S]*?<\/script>\n/, () => ldBlock);
+  head = swapped === head ? head.replace("</head>", () => `${ldBlock}</head>`) : swapped;
 
   return head + productMain(p) + tail;
 }

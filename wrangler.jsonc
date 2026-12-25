@@ -44,7 +44,8 @@
   ],
   // Limits how often one visitor can start a checkout (src/shop/api.js).
   "ratelimits": [
-    { "name": "CHECKOUT_LIMIT", "namespace_id": "1101", "simple": { "limit": 10, "period": 60 } }
+    { "name": "CHECKOUT_LIMIT", "namespace_id": "1101", "simple": { "limit": 10, "period": 60 } },
+    { "name": "FORM_LIMIT", "namespace_id": "1102", "simple": { "limit": 3, "period": 60 } }
   ],
   "previews": {}
 }
