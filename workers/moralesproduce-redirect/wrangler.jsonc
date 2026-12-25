@@ -1,6 +1,7 @@
 {
   // Deployed by hand (not by Workers Builds): npx wrangler deploy --config workers/moralesproduce-redirect/wrangler.jsonc
-  // Custom Domains moralesproduce.com and www.moralesproduce.com are attached to it in Cloudflare.
+  // Not attached to any domain since 2026-12-25: moralesproduce.com and www.moralesproduce.com now belong to
+  // the Worker moralesproduce-wholesale (repo moralesproduce-wholesale). Kept only as a way back.
   "name": "moralesproduce-redirect",
   "main": "index.js",
   "compatibility_date": "2026-11-09",
