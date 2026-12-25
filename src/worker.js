@@ -21,13 +21,13 @@ import { handleWellKnown } from "./shop/oauth.js";
 import { handleShopPath, handleSitemap } from "./shop/pages.js";
 
 const FIELDS = {
-  business: { label: "Business name", ask: "business name", max: 120, required: true },
-  name: { label: "Contact name", ask: "name", max: 120, required: true },
-  phone: { label: "Phone", ask: "phone number", max: 40, required: true },
-  email: { label: "Email", ask: "email", max: 160, required: false },
-  type: { label: "Business type", ask: "business type", max: 60, required: false },
-  city: { label: "City / area", ask: "city", max: 80, required: false },
-  details: { label: "What they need", ask: "message", max: 2000, required: true },
+  business: { label: "Business name", ask: "business name", askEs: "el nombre del negocio", max: 120, required: true },
+  name: { label: "Contact name", ask: "name", askEs: "su nombre", max: 120, required: true },
+  phone: { label: "Phone", ask: "phone number", askEs: "su teléfono", max: 40, required: true },
+  email: { label: "Email", ask: "email", askEs: "su correo electrónico", max: 160, required: false },
+  type: { label: "Business type", ask: "business type", askEs: "el tipo de negocio", max: 60, required: false },
+  city: { label: "City / area", ask: "city", askEs: "la ciudad", max: 80, required: false },
+  details: { label: "What they need", ask: "message", askEs: "su mensaje", max: 2000, required: true },
 };
 
 const BUSINESS_TYPES = ["Restaurant", "Market / grocery", "Paletería / café", "Food truck", "Non-profit / community program", "Other"];
@@ -54,24 +54,36 @@ export default {
   },
 };
 
+function refererPath(request) {
+  try {
+    return new URL(request.headers.get("Referer") || "").pathname;
+  } catch {
+    return "";
+  }
+}
+
 async function handleInquiry(request, env) {
   const wantsJson = (request.headers.get("Accept") || "").includes("application/json");
+  // The Spanish page (/es/wholesale/) sends lang=es; until the form is read, go by the page it came from.
+  let es = /^\/es\//.test(refererPath(request));
+  const say = (en, sp) => (es ? sp : en);
   const reply = (status, body) =>
     wantsJson
       ? Response.json(body, { status })
-      : Response.redirect(new URL(`/wholesale/?inquiry=${body.ok ? "sent" : "error"}#inquiry`, request.url).toString(), 303);
+      : Response.redirect(new URL(`${es ? "/es" : ""}/wholesale/?inquiry=${body.ok ? "sent" : "error"}#inquiry`, request.url).toString(), 303);
 
   let form;
   try {
     form = await request.formData();
   } catch {
-    return reply(400, { ok: false, error: "Please fill out the form and try again." });
+    return reply(400, { ok: false, error: say("Please fill out the form and try again.", "Por favor llene el formulario e intente de nuevo.") });
   }
+  if (form.get("lang") === "es") es = true;
 
   // A few sends a minute per address is plenty for people; bots get the same "sent" answer and nothing goes out.
   if (env.FORM_LIMIT) {
     const { success } = await env.FORM_LIMIT.limit({ key: `inquiry:${request.headers.get("CF-Connecting-IP") || "unknown"}` });
-    if (!success) return reply(429, { ok: false, error: "That's a lot of messages at once. Please wait a minute, or call us at (505) 717-5380." });
+    if (!success) return reply(429, { ok: false, error: say("That's a lot of messages at once. Please wait a minute, or call us at (505) 717-5380.", "Son muchos mensajes a la vez. Espere un minuto o llámenos al (505) 717-5380.") });
   }
 
   // Spam traps: a hidden field people never fill, and a form that was submitted too fast.
@@ -83,25 +95,27 @@ async function handleInquiry(request, env) {
   const data = {};
   for (const [key, spec] of Object.entries(FIELDS)) {
     const value = (form.get(key) || "").toString().replace(/\r\n?/g, "\n").trim();
-    if (spec.required && !value) return reply(400, { ok: false, error: `Please add your ${spec.ask}.` });
-    if (value.length > spec.max) return reply(400, { ok: false, error: `Your ${spec.ask} is too long.` });
+    if (spec.required && !value) return reply(400, { ok: false, error: say(`Please add your ${spec.ask}.`, `Por favor agregue ${spec.askEs}.`) });
+    if (value.length > spec.max) return reply(400, { ok: false, error: say(`Your ${spec.ask} is too long.`, `El campo de ${spec.askEs.replace(/^(el|la|su) /, "")} es demasiado largo.`) });
     data[key] = value;
   }
-  if (data.phone.replace(/\D/g, "").length < 7) return reply(400, { ok: false, error: "Please check your phone number." });
-  if (data.email && !/^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(data.email)) return reply(400, { ok: false, error: "Please check your email address." });
+  if (data.phone.replace(/\D/g, "").length < 7) return reply(400, { ok: false, error: say("Please check your phone number.", "Por favor revise su número de teléfono.") });
+  if (data.email && !/^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(data.email)) return reply(400, { ok: false, error: say("Please check your email address.", "Por favor revise su correo electrónico.") });
   if (data.type && !BUSINESS_TYPES.includes(data.type)) data.type = "Other";
+  data.lang = es ? "es" : "en";
 
   if (!env.POSTMARK_SERVER_TOKEN || !env.INQUIRY_TO || !env.INQUIRY_FROM) {
-    return reply(503, { ok: false, error: "Online inquiries aren't available right now. Please call (505) 717-5380." });
+    return reply(503, { ok: false, error: say("Online inquiries aren't available right now. Please call (505) 717-5380.", "Las solicitudes en línea no están disponibles ahorita. Llame al (505) 717-5380.") });
   }
 
   const sent = await sendEmail(env, data);
-  if (!sent) return reply(502, { ok: false, error: "We couldn't send your inquiry. Please call (505) 717-5380." });
+  if (!sent) return reply(502, { ok: false, error: say("We couldn't send your inquiry. Please call (505) 717-5380.", "No pudimos enviar su solicitud. Llame al (505) 717-5380.") });
   return reply(200, { ok: true });
 }
 
 async function sendEmail(env, data) {
   const lines = Object.entries(FIELDS).map(([key, spec]) => `${spec.label}: ${data[key] || "-"}`);
+  if (data.lang === "es") lines.push("Language: Spanish (sent from the Spanish page; call back in Spanish)");
   const text = `New wholesale inquiry from freshforlessnm.com\n\n${lines.join("\n")}\n`;
   const html = `<h2>New wholesale inquiry</h2><table cellpadding="6">${Object.entries(FIELDS)
     .map(([key, spec]) => `<tr><td valign="top"><b>${spec.label}</b></td><td>${escapeHtml(data[key] || "-").replace(/\n/g, "<br>")}</td></tr>`)

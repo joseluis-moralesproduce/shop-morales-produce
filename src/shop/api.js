@@ -113,35 +113,47 @@ async function photo(store, ctx, id) {
   return res;
 }
 
+function refererPath(request) {
+  try {
+    return new URL(request.headers.get("Referer") || "").pathname;
+  } catch {
+    return "";
+  }
+}
+
 async function checkout(request, env, ctx, store, url) {
+  // Answer in the page's language: the Referer path first, then the cart's own "lang" once it's read.
+  let es = /^\/es\//.test(refererPath(request));
+  const say = (en, sp) => (es ? sp : en);
   const origin = request.headers.get("Origin");
-  if (origin && origin !== url.origin) return json(403, { error: "Please check out from freshforlessnm.com." });
-  if (!shopReady(store)) return json(503, { error: "Online checkout isn't available right now. Please call (505) 717-5380." });
+  if (origin && origin !== url.origin) return json(403, { error: say("Please check out from freshforlessnm.com.", "Por favor pague desde freshforlessnm.com.") });
+  if (!shopReady(store)) return json(503, { error: say("Online checkout isn't available right now. Please call (505) 717-5380.", "El pago en línea no está disponible ahorita. Llame al (505) 717-5380.") });
 
   if (env.CHECKOUT_LIMIT) {
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     const { success } = await env.CHECKOUT_LIMIT.limit({ key: ip });
-    if (!success) return json(429, { error: "Too many tries. Please wait a minute and try again." });
+    if (!success) return json(429, { error: say("Too many tries. Please wait a minute and try again.", "Demasiados intentos. Espere un minuto e intente de nuevo.") });
   }
 
   let body;
   try {
     body = await request.json();
   } catch {
-    return json(400, { error: "Your cart couldn't be read. Please try again." });
+    return json(400, { error: say("Your cart couldn't be read. Please try again.", "No pudimos leer su carrito. Intente de nuevo.") });
   }
+  if (body && (body.lang === "es" || body.lang === "en")) es = body.lang === "es";
   const delivery = body && body.delivery === "ship" ? "ship" : body && body.delivery === "pickup" ? "pickup" : null;
   const items = Array.isArray(body && body.items) ? body.items : [];
-  if (!delivery) return json(400, { error: "Please choose shipping or store pickup." });
-  if (!items.length) return json(400, { error: "Your cart is empty." });
-  if (items.length > MAX_LINES) return json(400, { error: "That's a lot of different items. Please call us for big orders: (505) 717-5380." });
+  if (!delivery) return json(400, { error: say("Please choose shipping or store pickup.", "Por favor elija envío o recoger en la tienda.") });
+  if (!items.length) return json(400, { error: say("Your cart is empty.", "Su carrito está vacío.") });
+  if (items.length > MAX_LINES) return json(400, { error: say("That's a lot of different items. Please call us for big orders: (505) 717-5380.", "Son muchos productos distintos. Para pedidos grandes llámenos: (505) 717-5380.") });
 
   let catalog;
   try {
     catalog = await loadCatalog(store, ctx, { fresh: true });
   } catch (err) {
     console.error("shop catalog failed", err && err.message);
-    return json(502, { error: "We couldn't reach our checkout. Please try again in a minute." });
+    return json(502, { error: say("We couldn't reach our checkout. Please try again in a minute.", "No pudimos conectar con el pago. Intente de nuevo en un minuto.") });
   }
   const byVariation = {};
   for (const p of catalog.products) for (const v of p.variations) byVariation[v.id] = { product: p, variation: v };
@@ -150,8 +162,8 @@ async function checkout(request, env, ctx, store, url) {
   for (const line of items) {
     const id = line && typeof line.variation_id === "string" ? line.variation_id : "";
     const qty = Number(line && line.quantity);
-    if (!byVariation[id]) return json(409, { error: "Something in your cart isn't sold online anymore. Please refresh the page." });
-    if (!Number.isInteger(qty) || qty < 1) return json(400, { error: "Please check the quantities in your cart." });
+    if (!byVariation[id]) return json(409, { error: say("Something in your cart isn't sold online anymore. Please refresh the page.", "Algo en su carrito ya no se vende en línea. Por favor recargue la página.") });
+    if (!Number.isInteger(qty) || qty < 1) return json(400, { error: say("Please check the quantities in your cart.", "Por favor revise las cantidades en su carrito.") });
     merged[id] = (merged[id] || 0) + qty;
   }
 
@@ -160,16 +172,16 @@ async function checkout(request, env, ctx, store, url) {
   for (const [id, qty] of Object.entries(merged)) {
     const { product, variation } = byVariation[id];
     const label = variation.name ? `${product.name} (${variation.name})` : product.name;
-    if (qty > MAX_QTY) return json(400, { error: `For more than ${MAX_QTY} of ${label}, please call us: (505) 717-5380.` });
+    if (qty > MAX_QTY) return json(400, { error: say(`For more than ${MAX_QTY} of ${label}, please call us: (505) 717-5380.`, `Para más de ${MAX_QTY} de ${label}, llámenos: (505) 717-5380.`) });
     if (qty > variation.stock) {
       return json(409, {
-        error: variation.stock > 0 ? `We only have ${variation.stock} of ${label} left.` : `${label} just sold out.`,
+        error: variation.stock > 0 ? say(`We only have ${variation.stock} of ${label} left.`, `Solo nos quedan ${variation.stock} de ${label}.`) : say(`${label} just sold out.`, `${label} se acaba de agotar.`),
         variation_id: id,
         stock: variation.stock,
       });
     }
     if (delivery === "ship" && product.fulfillment !== "ship") {
-      return json(400, { error: `${label} is store pickup only. Choose store pickup, or remove it to ship the rest.` });
+      return json(400, { error: say(`${label} is store pickup only. Choose store pickup, or remove it to ship the rest.`, `${label} es solo para recoger en la tienda. Elija recoger en la tienda, o quítelo para enviar lo demás.`) });
     }
     subtotal += variation.price_cents * qty;
     lineItems.push({ catalog_object_id: id, quantity: String(qty) });
@@ -181,7 +193,7 @@ async function checkout(request, env, ctx, store, url) {
     source: { name: "Fresh For Less website" },
     line_items: lineItems,
   };
-  const options = { redirect_url: `${url.origin}/shop/thanks/`, allow_tipping: false };
+  const options = { redirect_url: `${url.origin}${es ? "/es" : ""}/shop/thanks/`, allow_tipping: false };
   let shippingCents = 0;
   if (delivery === "pickup") {
     order.fulfillments = [{ type: "PICKUP", state: "PROPOSED", pickup_details: { schedule_type: "ASAP", note: PICKUP_NOTE } }];
@@ -204,7 +216,7 @@ async function checkout(request, env, ctx, store, url) {
     return json(200, { url: link.url, reference: order.reference_id, subtotal_cents: subtotal, shipping_cents: shippingCents });
   } catch (err) {
     console.error("shop checkout failed", err && err.message);
-    return json(502, { error: "We couldn't start checkout. Please try again, or call (505) 717-5380." });
+    return json(502, { error: say("We couldn't start checkout. Please try again, or call (505) 717-5380.", "No pudimos iniciar el pago. Intente de nuevo o llame al (505) 717-5380.") });
   }
 }
 
