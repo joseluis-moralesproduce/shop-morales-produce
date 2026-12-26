@@ -18,6 +18,7 @@
 // gets a "your order is on its way" email with the tracking link, once (D1 table order_emails).
 // The ERP's orders arrive here too and are dropped on their location id unread.
 
+import { orderTasks, closeTasks, safely } from "./tasks.js";
 import { storeFor, square } from "./square.js";
 
 const ORDER_SOURCE = "Fresh For Less website";
@@ -62,6 +63,12 @@ export async function handleSquareWebhook(request, env, ctx) {
   )
     .bind(order.id, store.mode, order.reference_id || null, (order.total_money || {}).amount ?? null, delivery, new Date().toISOString())
     .run();
+  // A new order goes on the store's to-do list (and low stock becomes a restock task), email or not.
+  let stock = null;
+  if (inserted.meta && inserted.meta.changes) {
+    stock = await stockLeft(store, order).catch((err) => (console.error("stock lookup failed", err && err.message), {}));
+    await safely("order tasks", () => orderTasks(env, store, order, stock));
+  }
   if (!env.POSTMARK_STORE_TOKEN || !env.ORDER_ALERT_TO || !env.ORDER_ALERT_FROM) {
     console.log("order alert skipped (email not set up)", store.mode, order.reference_id, order.id, inserted.meta && inserted.meta.changes);
     return text(200, "Recorded; email not set up.");
@@ -74,11 +81,13 @@ export async function handleSquareWebhook(request, env, ctx) {
     .run();
   if (!claim.meta || claim.meta.changes === 0) return text(200, "Already sent.");
 
-  let stock = {};
-  try {
-    stock = await stockLeft(store, order);
-  } catch (err) {
-    console.error("stock lookup failed", err && err.message);
+  if (!stock) {
+    try {
+      stock = await stockLeft(store, order);
+    } catch (err) {
+      console.error("stock lookup failed", err && err.message);
+      stock = {};
+    }
   }
   const sent = await sendAlert(env, store, order, stock);
   if (!sent) {
@@ -189,6 +198,8 @@ async function shippedNotice(event, env, store) {
 
   const { order } = await square(store, "GET", `/v2/orders/${encodeURIComponent(u.order_id)}`);
   if (!order || order.location_id !== store.ids.location_id || (order.source || {}).name !== ORDER_SOURCE) return text(200, "Ignored.");
+  // Shipped or picked up: the order's to-do task is done (src/shop/tasks.js).
+  if ((order.fulfillments || []).some((x) => x.state === "COMPLETED")) await safely("order close", () => closeTasks(env, store.mode, "order", order.id, "Square"));
   const f = (order.fulfillments || []).find((x) => x.type === "SHIPMENT" && x.state === "COMPLETED");
   const det = (f && f.shipment_details) || {};
   if (!f || !det.tracking_number) return text(200, "Ignored: not a shipped order with tracking.");

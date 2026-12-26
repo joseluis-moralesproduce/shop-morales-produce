@@ -98,7 +98,7 @@ const rpc = async (method, params, token = tokens.access_token) => {
 let x = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
 ok("initialize (TEST store, shopper text marked as data)", x.body.result.protocolVersion === "2025-06-18" && /TEST store/.test(x.body.result.instructions) && /«/.test(x.body.result.instructions));
 x = await rpc("tools/list", {});
-ok("11 tools, all shop_*", x.body.result.tools.length === 11 && x.body.result.tools.every((t) => t.name.startsWith("shop_")));
+ok("14 tools, all shop_*", x.body.result.tools.length === 14 && x.body.result.tools.every((t) => t.name.startsWith("shop_")));
 x = await rpc("tools/list", {}, "bogus-token-bogus-token-bogus");
 ok("bad token: 401", x.status === 401);
 env.SHOP_TOOLS_USERS = "helper@example.com";
