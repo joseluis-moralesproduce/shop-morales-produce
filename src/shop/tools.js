@@ -652,7 +652,9 @@ function describeOrder(o) {
   const finished = (f && f.state === "COMPLETED") || o.state === "COMPLETED";
   const when = new Date(o.created_at).toLocaleString("en-US", { timeZone: "America/Denver", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const items = (o.line_items || []).map((li) => `${li.quantity} x ${li.name}${li.variation_name && li.variation_name !== "Regular" ? ` (${li.variation_name})` : ""}`).join(", ");
-  return `${o.reference_id || o.id}, ${when}, ${dollars((o.total_money || {}).amount)} [${finished ? "done" : "to do"}]\n   ${items}\n   ${how}`;
+  // Orders from the Spanish pages carry metadata lang=es (src/shop/api.js).
+  const spanish = (o.metadata || {}).lang === "es" ? "\n   Ordered in Spanish: call them in Spanish; their emails go out in Spanish." : "";
+  return `${o.reference_id || o.id}, ${when}, ${dollars((o.total_money || {}).amount)} [${finished ? "done" : "to do"}]\n   ${items}\n   ${how}${spanish}`;
 }
 
 // ---------- small helpers ----------
