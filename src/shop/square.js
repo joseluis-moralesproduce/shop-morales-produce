@@ -13,8 +13,12 @@ const SQUARE_VERSION = "2025-01-23";
 const LIVE_HOSTS = new Set(["freshforlessnm.com", "www.freshforlessnm.com"]);
 
 export function storeFor(request, env) {
-  const live = LIVE_HOSTS.has(new URL(request.url).hostname);
-  const mode = live ? "production" : "sandbox";
+  return storeForMode(LIVE_HOSTS.has(new URL(request.url).hostname) ? "production" : "sandbox", env);
+}
+
+// For work with no request to go by (the hourly to-do run, src/shop/tasks.js).
+export function storeForMode(mode, env) {
+  const live = mode === "production";
   return {
     mode,
     token: live ? env.SQUARE_TOKEN_LIVE : env.SQUARE_TOKEN_SANDBOX,

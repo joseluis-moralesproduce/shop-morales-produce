@@ -31,8 +31,18 @@
     "EMAIL_FORWARD_TO": "joseluis@moralesproduce.com,paloma@moralesproduce.com",
     // Who can sign in to the store's voice tools (the "Fresh For Less Shop" connector, src/shop/mcp.js).
     // Sign-in codes are emailed from ORDER_ALERT_FROM through POSTMARK_STORE_TOKEN. Remove an address to cut it off.
-    "SHOP_TOOLS_USERS": "joseluis@moralesproduce.com,paloma@moralesproduce.com"
+    "SHOP_TOOLS_USERS": "joseluis@moralesproduce.com,paloma@moralesproduce.com",
+    // The store's to-do list (src/shop/tasks.js). TASK_PEOPLE: "Name=email" for people who get the
+    // 8 am list and reminders; a name alone can hold tasks (their reminders go to TASK_STORE).
+    // TASK_STORE gets orders, customer email and restocking; TASK_WHOLESALE wholesale call-backs;
+    // TASK_ESCALATE the second reminder when something is a business day past due.
+    "TASK_PEOPLE": "Paloma=paloma@moralesproduce.com, JL=joseluis@moralesproduce.com, Cris, Lu, Tío Jorge, Jose Luis Sr.",
+    "TASK_STORE": "Paloma",
+    "TASK_WHOLESALE": "JL",
+    "TASK_ESCALATE": "JL"
   },
+  // Every hour: the to-do list's order check, 8 am list and reminders (scheduled() in src/worker.js).
+  "triggers": { "crons": ["7 * * * *"] },
   // The store's own database (order log for order alerts, src/shop/alerts.js). Tables: migrations/.
   "d1_databases": [
     {

@@ -13,7 +13,7 @@ const ALLOWED_ORIGINS = new Set(["https://claude.ai", "https://claude.com", "htt
 
 const INSTRUCTIONS =
   "Tools for the Fresh For Less online store (freshforlessnm.com, the family's retail market in Bernalillo, NM): " +
-  "website products, prices, stock and website orders. They are NOT the Morales Produce wholesale ERP; use the Morales Produce connector for wholesale. " +
+  "website products, prices, stock and website orders, plus the store's to-do list (shop_tasks: orders to ship, wholesale call-backs, customer emails, restocking; who has each and what's overdue). They are NOT the Morales Produce wholesale ERP; use the Morales Produce connector for wholesale. " +
   "Every change is two steps: call it without confirm to get a one-line PREVIEW, read it to the person in one short line, then call it again with the same details and confirm: true. " +
   "Save right after the preview only when the request was clear and routine; always ask first when the preview says ASK FIRST (a price going down, hiding a product). " +
   "These tools can't delete products, refund orders, add photos or change the shipping price: say so, and suggest the Square app or JL. " +

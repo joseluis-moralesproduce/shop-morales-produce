@@ -10,12 +10,12 @@
 
 import { square, SquareError } from "./square.js";
 import { attr, loadCatalog } from "./catalog.js";
+import { UserError } from "./errors.js";
+import { TASK_TOOLS, taskSummary, closeTasks, safely, nameForEmail, LOW_STOCK } from "./tasks.js";
 
 const ORDER_SOURCE = "Fresh For Less website";
 const LOCATION_NAME = "Fresh For Less Online";
 const HEAT = ["Mild", "Medium", "Hot", "Extra hot"];
-
-class UserError extends Error {}
 
 const productArg = { type: "string", description: "The product: its name (or part of it), website link name, or SKU." };
 const sizeArg = { type: "string", description: "Which size, when the product comes in more than one (e.g. \"8 oz\")." };
@@ -186,12 +186,14 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     run: markOrderDone,
   },
+  // The store's to-do list (src/shop/tasks.js): shop_tasks, shop_add_task, shop_update_task.
+  ...TASK_TOOLS,
 ];
 
 export async function runTool(name, args, ctx) {
   const tool = TOOLS.find((t) => t.name === name);
   if (!tool) return { text: `There's no tool named ${name}.`, isError: true };
-  if (!ctx.store.token || !ctx.store.ids.location_id || !ctx.store.ids.category_id) {
+  if (!tool.noSquare && !ctx.store.token || !ctx.store.ids.location_id || !ctx.store.ids.category_id) {
     return {
       text: `The store isn't connected to Square ${ctx.store.mode === "production" ? "(live)" : "(Sandbox)"} yet: the Worker secret ${ctx.store.mode === "production" ? "SQUARE_TOKEN_LIVE" : "SQUARE_TOKEN_SANDBOX"} is missing.`,
       isError: true,
@@ -230,7 +232,8 @@ async function status(ctx) {
     `${open.length} paid order(s) waiting: ${toShip} to ship, ${open.length - toShip} for pickup.`,
     ...setup.map((x) => `Needs setup: ${x.it.item_data.name} ${x.why}. JL can fix it with "shop.py online-only".`),
     ...missingSecrets(ctx.env, store.mode).map((x) => `Not set up yet: ${x}.`),
-  ].join("\n");
+    (await safely("summary", () => taskSummary(ctx.env, store.mode))) || "",
+  ].filter(Boolean).join("\n");
 }
 
 async function listProducts(ctx, a) {
@@ -376,6 +379,8 @@ async function setStock(ctx, a) {
   if (mode === "add") await adjustStock(store, v.id, a.quantity);
   else await putStock(store, v.id, next);
   await done(ctx, "shop_set_stock", a, `${cur ?? "none"} -> ${next}`);
+  // Back above the low mark: the restock task (src/shop/tasks.js) is done.
+  if (next > LOW_STOCK) await safely("restock close", () => closeTasks(ctx.env, store.mode, "restock", v.id, nameForEmail(ctx.env, ctx.email)));
   return `Saved: ${label} now has ${next} in stock (was ${cur === undefined ? "not counted" : curN}).`;
 }
 
@@ -459,6 +464,7 @@ async function markOrderDone(ctx, a) {
     order: { location_id: o.location_id, version: o.version, fulfillments: [upd], state: "COMPLETED" },
   });
   await done(ctx, "shop_mark_order_done", a, what);
+  await safely("order close", () => closeTasks(ctx.env, store.mode, "order", o.id, nameForEmail(ctx.env, ctx.email)));
   return `Saved: ${ref} is marked ${what}.`;
 }
 

@@ -20,6 +20,8 @@ import { handleEmail } from "./email.js";
 import { handleShop } from "./shop/api.js";
 import { handleWellKnown } from "./shop/oauth.js";
 import { handleShopPath, handleSitemap } from "./shop/pages.js";
+import { openTask, runSchedule, roleName, dueAfter, safely } from "./shop/tasks.js";
+import { storeFor } from "./shop/square.js";
 
 const FIELDS = {
   business: { label: "Business name", ask: "business name", askEs: "el nombre del negocio", max: 120, required: true },
@@ -39,6 +41,10 @@ export default {
   // Store email (hello@freshforlessnm.com etc.), routed here by Cloudflare Email Routing.
   async email(message, env) {
     return handleEmail(message, env);
+  },
+  // Every hour (wrangler.jsonc triggers): the store's to-do list checks, morning list and reminders (src/shop/tasks.js).
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runSchedule(env, new Date(event.scheduledTime || Date.now())).then((r) => console.log("to-do run", JSON.stringify(r))));
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -104,6 +110,20 @@ async function handleInquiry(request, env) {
   if (data.email && !/^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(data.email)) return reply(400, { ok: false, error: say("Please check your email address.", "Por favor revise su correo electrónico.") });
   if (data.type && !BUSINESS_TYPES.includes(data.type)) data.type = "Other";
   data.lang = es ? "es" : "en";
+
+  // On the store's to-do list: someone calls them back (src/shop/tasks.js). Test hosts get test tasks.
+  await safely("inquiry task", () =>
+    openTask(env, storeFor(request, env).mode, {
+      kind: "inquiry",
+      ref: crypto.randomUUID(),
+      title: "Call back a wholesale inquiry",
+      who: [data.business, data.name, data.phone, data.city].filter(Boolean).join(", "),
+      detail: [data.type && `Type: ${data.type}`, data.email && `Email: ${data.email}`, data.details].filter(Boolean).join(" | "),
+      assignee: roleName(env, "wholesale"),
+      lang: es ? "es" : null,
+      due_at: dueAfter(new Date(), 1).toISOString(),
+    }),
+  );
 
   if (!env.POSTMARK_SERVER_TOKEN || !env.INQUIRY_TO || !env.INQUIRY_FROM) {
     return reply(503, { ok: false, error: say("Online inquiries aren't available right now. Please call (505) 717-5380.", "Las solicitudes en línea no están disponibles ahorita. Llame al (505) 717-5380.") });

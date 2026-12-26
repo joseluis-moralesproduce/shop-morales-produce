@@ -789,6 +789,34 @@ def cloudflare(method, path, body=None):
     return d["result"]
 
 
+def cmd_tasks(args):
+    """The store's to-do list (src/shop/tasks.js), read from the store database. Changes nothing:
+    close, hand over and add tasks by voice (shop_update_task, shop_add_task)."""
+    mode = "sandbox" if ENV == "sandbox" else "production"
+    sql = ("SELECT id, kind, title, who, assignee, lang, status, created_at, due_at, done_by FROM tasks "
+           "WHERE mode = ? AND (status = 'open' OR (? = 1 AND done_at >= datetime('now', '-7 days'))) ORDER BY status = 'done', created_at, id")
+    rows = cloudflare("POST", f"/accounts/{CF_ACCOUNT}/d1/database/{CF_D1}/query",
+                      {"sql": sql, "params": [mode, 1 if args.all else 0]})[0]["results"]
+    if args.person:
+        rows = [r for r in rows if r["assignee"].lower().startswith(args.person.lower())]
+    if not rows:
+        print(f"Nothing {'' if args.all else 'open '}on the store list ({ENV}).")
+        return
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    open_rows = [r for r in rows if r["status"] == "open"]
+    late = sum(1 for r in open_rows if r["due_at"] and r["due_at"] <= now)
+    print(f"{len(open_rows)} open on the store list ({ENV}){f', {late} overdue' if late else ''}:\n")
+    for r in rows:
+        flags = [r["assignee"], r["created_at"][:10]]
+        if r["status"] == "done":
+            flags.append(f"done by {r['done_by'] or '?'}")
+        elif r["due_at"] and r["due_at"] <= now:
+            flags.append("OVERDUE")
+        if r["lang"] == "es":
+            flags.append("Spanish")
+        print(f"#{r['id']:<4} {r['title']}{': ' + r['who'] if r['who'] else ''}  ({', '.join(flags)})")
+
+
 def cmd_ready(args):
     """Everything the shop needs before checkout can go live, as a checklist. Reads only; changes nothing."""
     rows = []  # (ok: True/False/None, text, what to do)
@@ -929,6 +957,9 @@ def main():
     s.add_argument("--save", action="store_true")
 
     sub.add_parser("ready", help="go-live checklist: what's done and what's left (changes nothing)")
+    s = sub.add_parser("tasks", help="the store's to-do list (changes nothing; close tasks by voice)")
+    s.add_argument("--person", help="only this person's (e.g. Paloma)")
+    s.add_argument("--all", action="store_true", help="add tasks done in the last 7 days")
     s = sub.add_parser("online-only", help="make a product belong to the online location only (website price separate from the store)")
     s.add_argument("product")
     s.add_argument("--save", action="store_true")
@@ -978,7 +1009,7 @@ def main():
     args = p.parse_args()
     try:
         {"setup": cmd_setup, "list": cmd_list, "show": cmd_show, "add": cmd_add, "adopt": cmd_adopt,
-         "set-price": cmd_set_price, "online-only": cmd_online_only, "ready": cmd_ready, "stock": cmd_stock, "photo": cmd_photo, "shipping": cmd_shipping, "orders": cmd_orders, "fulfill": cmd_fulfill, "webhook": cmd_webhook,
+         "set-price": cmd_set_price, "online-only": cmd_online_only, "ready": cmd_ready, "tasks": cmd_tasks, "stock": cmd_stock, "photo": cmd_photo, "shipping": cmd_shipping, "orders": cmd_orders, "fulfill": cmd_fulfill, "webhook": cmd_webhook,
          "hide": lambda a: cmd_visibility(a, False), "show-on-site": lambda a: cmd_visibility(a, True)}[args.cmd](args)
     except SquareError as e:
         sys.exit(str(e))
