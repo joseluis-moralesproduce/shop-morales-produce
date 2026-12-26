@@ -4,7 +4,7 @@
 //   order    a paid website order to ship or set aside (src/shop/alerts.js); closes when Square says
 //            the order is done (shipped, picked up or canceled), by webhook or by the hourly check
 //   restock  a product down to LOW_STOCK or fewer online (alerts.js); closes when stock goes back up
-//            through the voice tools
+//            (at once through the voice tools, otherwise at the hourly check)
 //   inquiry  a wholesale inquiry from the website form (src/worker.js): call them back
 //   email    customer mail to the store's addresses (src/email.js): answer it
 // and by voice (shop_add_task). People close, hand over and add notes by voice (shop_update_task).
@@ -205,6 +205,7 @@ export async function runSchedule(env, now = new Date()) {
   const out = {};
   out.cleaned = await safely("cleanup", () => cleanup(env, now));
   out.reconciled = await safely("order check", () => reconcileOrders(env, now));
+  out.restocked = await safely("stock check", () => reconcileRestock(env, now));
   const lp = localParts(now);
   if (lp.hour < 8 || lp.hour >= 19) return { ...out, quiet: true };
   out.digest = await safely("morning list", () => digest(env, now, lp));
@@ -234,6 +235,22 @@ async function reconcileOrders(env, now) {
     const finished = ["COMPLETED", "CANCELED"].includes(o.state) || (fs.length && fs.every((f) => ["COMPLETED", "CANCELED"].includes(f.state)));
     if (finished) closed += await closeTasks(env, "production", "order", o.id, o.state === "CANCELED" ? "Square (canceled)" : "Square", now);
   }
+  return closed;
+}
+
+// Close restock tasks whose product is back above the low mark, however it was restocked
+// (Square app or Dashboard, shop.py stock, or the voice tools).
+async function reconcileRestock(env, now) {
+  const store = storeForMode("production", env);
+  if (!store.token || !store.ids.location_id) return 0;
+  const { results = [] } = await env.DB.prepare("SELECT ref FROM tasks WHERE mode = 'production' AND kind = 'restock' AND status = 'open' LIMIT 100").all();
+  if (!results.length) return 0;
+  const ids = results.map((r) => r.ref);
+  const d = await square(store, "POST", "/v2/inventory/counts/batch-retrieve", { catalog_object_ids: ids, location_ids: [store.ids.location_id], states: ["IN_STOCK"] });
+  const counts = Object.fromEntries(ids.map((id) => [id, 0]));
+  for (const c of d.counts || []) counts[c.catalog_object_id] = Math.floor(Number(c.quantity) || 0);
+  let closed = 0;
+  for (const id of ids) if (counts[id] > LOW_STOCK) closed += await closeTasks(env, "production", "restock", id, "Square (restocked)", now);
   return closed;
 }
 

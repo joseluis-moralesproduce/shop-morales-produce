@@ -198,6 +198,10 @@ ORDERS.O2 = { ...ORDERS.O2, fulfillments: [{ ...ORDERS.O2.fulfillments[0], state
 await run("2027-01-07T04:07:00Z"); // 9:07 pm
 ok("hourly check: an order Square shows done closes its task (missed webhook), even at night", task("ref = 'O2'").status === "done" && task("ref = 'O2'").done_by === "Square" && sent().length === before);
 
+STOCK.LOW = 24; // restocked in the Square app, not by voice
+await run("2027-01-07T05:07:00Z");
+ok("hourly check: restocked outside the voice tools closes the restock task", task("kind = 'restock'").status === "done" && task("kind = 'restock'").done_by === "Square (restocked)");
+
 // ---------- odds and ends ----------
 db.exec("UPDATE tasks SET created_at = '2027-01-09T16:00:00.000Z' WHERE kind = 'other' AND title = 'Order more pouches'"); // a Saturday
 v = await tool("shop_update_task", { task: "pouches", due_days: 1 });
