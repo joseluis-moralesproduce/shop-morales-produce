@@ -653,8 +653,10 @@ def describe_order(o):
         how = "no delivery info"
     done = f and f.get("state") == "COMPLETED"
     status = "done" if done or o.get("state") == "COMPLETED" else ("to do" if order_paid(o) else "NOT PAID")
+    # Orders from the Spanish pages carry metadata lang=es (src/shop/api.js).
+    spanish = "\n   Ordered in Spanish (call them in Spanish)" if (o.get("metadata") or {}).get("lang") == "es" else ""
     return (f"{o.get('reference_id') or o['id']}  {order_when(o)}  {dollars(o['total_money']['amount'])}  [{status}]\n"
-            f"   {order_items(o)}\n   {how}")
+            f"   {order_items(o)}\n   {how}{spanish}")
 
 
 def cmd_orders(args):
